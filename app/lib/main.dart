@@ -62,6 +62,21 @@ final appThemeMode = ValueNotifier<AppThemeMode>(AppThemeMode.dark);
 /// Idioma elegido (se guarda en ajustes.json).
 final appLanguage = ValueNotifier<AppLanguage>(AppLanguage.auto);
 
+/// Nombre de carpeta para una canción. Nunca vacío ni solo puntos: «stems/..»
+/// sería la carpeta de datos entera y al limpiar se borraría todo.
+String songFolderName(String base) {
+  final safe = base.replaceAll(RegExp(r'[/\\:*?"<>|]'), '_');
+  return RegExp(r'^[.\s]*$').hasMatch(safe) ? 'cancion' : safe;
+}
+
+/// Solo una carpeta hija directa de stems/ se puede borrar entera.
+bool isSongFolder(String path, String filesDir) {
+  final root = '$filesDir/stems/';
+  if (!path.startsWith(root)) return false;
+  final name = path.substring(root.length);
+  return songFolderName(name) == name;
+}
+
 class OpenStemsApp extends StatefulWidget {
   const OpenStemsApp({super.key});
 
@@ -308,7 +323,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           if (file.existsSync()) file.deleteSync();
         }
       } else if (dir.existsSync() &&
-          dir.path.startsWith('${_info!.filesDir}/stems/') &&
+          isSongFolder(dir.path, _info!.filesDir) &&
           !_stemFiles.every((s) => File('${dir.path}/$s.wav').existsSync())) {
         dir.deleteSync(recursive: true); // separación a medias: no sirve
       }
@@ -520,8 +535,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final base = name.contains('.')
         ? name.substring(0, name.lastIndexOf('.'))
         : name;
-    final outDir =
-        '${info.filesDir}/stems/${base.replaceAll(RegExp(r'[/\\:*?"<>|]'), '_')}';
+    final outDir = '${info.filesDir}/stems/${songFolderName(base)}';
     Directory(outDir).createSync(recursive: true);
 
     _job?.dispose();
