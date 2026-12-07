@@ -1,0 +1,72 @@
+diff --git a/chromamethods.cpp b/chromamethods.cpp
+index 89c7058..6aa434e 100644
+--- a/chromamethods.cpp
++++ b/chromamethods.cpp
+@@ -26,13 +26,17 @@
+ #include <cassert>
+ #include <cstdlib>
+ #include <cstdio>
++#ifndef OPENSTEMS_NO_BOOST
+ #include <boost/tokenizer.hpp>
+ #include <boost/iostreams/device/file.hpp>
+ #include <boost/iostreams/stream.hpp>
+ #include <boost/lexical_cast.hpp>
++#endif
+ 
+ using namespace std;
++#ifndef OPENSTEMS_NO_BOOST
+ using namespace boost;
++#endif
+ 
+ 
+ /** Special Convolution
+@@ -341,8 +345,10 @@ static vector<float> staticChordvalues() {
+ 
+ vector<string> chordDictionary(vector<float> *mchorddict, vector<vector<int> > *m_chordnotes, float boostN, float harte_syntax) {    
+     
++#ifndef OPENSTEMS_NO_BOOST
+     typedef tokenizer<char_separator<char> > Tok;
+     char_separator<char> sep(",; ","=");
++#endif
+ 
+     string chordDictBase("chord.dict");
+     string chordDictFilename;
+@@ -391,7 +397,12 @@ vector<string> chordDictionary(vector<float> *mchorddict, vector<vector<int> > *
+         }
+     }
+ 
++#ifdef OPENSTEMS_NO_BOOST
++    // open-stems: sin Boost; siempre el diccionario interno (no se lee chord.dict).
++    hasExternalDictinoary = false;
++#else
+     iostreams::stream<iostreams::file_source> chordDictFile(chordDictFilename);
++#endif
+     string line;
+     // int iElement = 0;
+     int nChord = 0;
+@@ -406,6 +417,7 @@ vector<string> chordDictionary(vector<float> *mchorddict, vector<vector<int> > *
+ 
+     vector<string> loadedChordNames;
+     vector<float> loadedChordDict;
++#ifndef OPENSTEMS_NO_BOOST
+     if (hasExternalDictinoary && chordDictFile.is_open()) {
+         tempChordDict.clear();
+         tempChordNames.clear();
+@@ -435,6 +447,7 @@ vector<string> chordDictionary(vector<float> *mchorddict, vector<vector<int> > *
+         }
+         cerr << "-----------------> " << tempChordNames.size() << endl;
+     }
++#endif
+     
+         
+     for (int iType = 0; iType < (int)tempChordNames.size(); ++iType) {
+@@ -522,7 +535,9 @@ vector<string> chordDictionary(vector<float> *mchorddict, vector<vector<int> > *
+     for (int i = 0; i < (int)loadedChordNames.size(); i++) {
+         nChord++;
+     }
++#ifndef OPENSTEMS_NO_BOOST
+     chordDictFile.close();
++#endif
+ 
+ 
+     // mchorddict = new float[nChord*24];

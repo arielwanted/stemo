@@ -1,0 +1,32 @@
+.venv/
+__pycache__/
+*.onnx
+*.ort
+*.th
+models/weights/
+build/
+build-android-*/
+.dart_tool/
+*.pyc
+# Audio y datos de prueba (canciones con derechos de autor: nunca al repo)
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.npz
+engine/third_party/
+
+# Librerías nativas copiadas por engine/tools/copy_jnilibs.sh
+app/android/app/src/main/jniLibs/
+
+# Repos de referencia para exportar modelos (se clonan fijados por commit)
+models/export/third_party/
+
+# Maquetas de diseño locales
+.impeccable/
+
+# Notas internas de trabajo (solo en local)
+/BITACORA.md
+/CONTEXTO.md
+/LECCIONES.md
+/docs/ESTRATEGIA.md

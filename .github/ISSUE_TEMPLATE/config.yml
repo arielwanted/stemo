@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Quiero ser tester de Stemo
+    url: https://docs.google.com/forms/d/e/1FAIpQLSf67o5iaTAZqMEDOO4m5TRpGRbwb_Kb-J2zJmZQbk-JAz-pQQ/viewform
+    about: Formulario privado para la prueba cerrada de Google Play (no escribas tu correo en issues públicos).
