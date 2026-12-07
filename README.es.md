@@ -110,3 +110,5 @@ Stemo es gratis y lo seguirá siendo. Si te sirve, puedes invitarme a un café e
 ## Licencia
 
 [GPL-3.0](LICENSE). Bibliotecas y modelos de terceros: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+**Nombre e icono.** La GPL-3.0 cubre el código. No concede derechos sobre el nombre «Stemo» ni sobre su icono, que quedan reservados. Si distribuyes una versión modificada o una compilación propia de esta app, usa otro nombre y otro icono, y no des a entender que es la app oficial ni que cuenta con el respaldo de su autor.

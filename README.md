@@ -111,3 +111,5 @@ Stemo is free and will stay free. If it helps you, you can buy me a coffee on [K
 ## License
 
 [GPL-3.0](LICENSE). Third-party libraries and models: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+**Name and icon.** The GPL-3.0 covers the code. It does not grant rights to the name “Stemo” or its icon, which are reserved. If you distribute a modified version or your own build of this app, use a different name and icon, and do not suggest that it is the official app or that its author endorses it.
