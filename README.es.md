@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/icono.svg" width="128" alt="Stemo"></p>
+
 # Stemo
 
 [English](README.md) · **Español**

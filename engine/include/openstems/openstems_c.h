@@ -118,6 +118,9 @@ OS_API void os_player_set_pitch(os_player* p, float semitones);  /* -12..12 */
  * NULL). Se copian; n = 0 los quita. El clic no cambia con el tono y sigue a la velocidad. */
 OS_API void os_player_set_clicks(os_player* p, const double* seconds, const uint8_t* accent, int n);
 OS_API void os_player_set_click_gain(os_player* p, float gain); /* 0 = apagado, 1 = normal, hasta 2 */
+/* Salida dividida (directo): pistas en mono a izquierda y derecha por separado; el clic, solo a la izquierda. */
+OS_API void os_player_set_split(os_player* p, int on);
+OS_API void os_player_set_split_gain(os_player* p, int stem, float left, float right); /* 0..2 */
 OS_API const char* os_player_error(const os_player* p);
 OS_API void os_player_close(os_player* p);
 

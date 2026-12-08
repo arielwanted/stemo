@@ -74,6 +74,11 @@ class StemPlayer {
   void pause() => _lib.playerPause(_p);
   void seek(Duration d) => _lib.playerSeek(_p, _toFrames(d));
   void setGain(Stem s, double gain) => _lib.playerSetGain(_p, s.index, gain);
+
+  /// Directo: pistas en mono, izquierda (auriculares) y derecha (público) por separado.
+  void setSplit(bool on) => _lib.playerSetSplit(_p, on ? 1 : 0);
+  void setSplitGain(Stem s, double left, double right) =>
+      _lib.playerSetSplitGain(_p, s.index, left, right);
   double level(Stem s) => _lib.playerLevel(_p, s.index);
 
   static const minTempo = 0.5, maxTempo = 1.5, maxPitch = 12;

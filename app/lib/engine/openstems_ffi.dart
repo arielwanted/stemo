@@ -188,6 +188,16 @@ class OpenStemsLib {
             Void Function(Pointer<OsPlayer>, Float),
             void Function(Pointer<OsPlayer>, double)
           >('os_player_set_click_gain', isLeaf: true),
+      playerSetSplit = lib
+          .lookupFunction<
+            Void Function(Pointer<OsPlayer>, Int32),
+            void Function(Pointer<OsPlayer>, int)
+          >('os_player_set_split', isLeaf: true),
+      playerSetSplitGain = lib
+          .lookupFunction<
+            Void Function(Pointer<OsPlayer>, Int32, Float, Float),
+            void Function(Pointer<OsPlayer>, int, double, double)
+          >('os_player_set_split_gain', isLeaf: true),
       playerLevel = lib
           .lookupFunction<
             Float Function(Pointer<OsPlayer>, Int32),
@@ -338,6 +348,9 @@ class OpenStemsLib {
   final void Function(Pointer<OsPlayer>, Pointer<Double>, Pointer<Uint8>, int)
   playerSetClicks;
   final void Function(Pointer<OsPlayer>, double) playerSetClickGain;
+  final void Function(Pointer<OsPlayer>, int) playerSetSplit;
+  final void Function(Pointer<OsPlayer>, int, double, double)
+  playerSetSplitGain;
   final double Function(Pointer<OsPlayer>, int) playerLevel;
   final int Function(Pointer<OsPlayer>, int, Pointer<Float>, int)
   playerWaveform;

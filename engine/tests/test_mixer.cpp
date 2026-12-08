@@ -219,7 +219,7 @@ int main(int argc, char** argv) {
     check(onsets(v).empty(), "metrónomo apagado: silencio");
     c.set_click_gain(1.0f);
     c.pause();
-    run(c, 1000);
+    run(c, 4410);  // deja apagarse la cola de un clic que hubiera empezado
     c.seek(0);  // en pausa: sin rampa de salto, la salida empieza en el frame 0
     c.play();
     v = run(c, 44100 * 2 - 4410);
@@ -241,6 +241,20 @@ int main(int argc, char** argv) {
     v = run(c, 44100);
     check(onsets(v).size() == 5, "bucle: un clic por vuelta");
     c.set_loop(0, 0);
+    // Salida dividida: el clic solo suena a la izquierda.
+    c.set_split(true);
+    c.seek(0);
+    {
+      std::vector<float> st(2 * 44100);
+      for (int at = 0; at < 44100; at += 441) c.render(st.data() + 2 * at, 441);
+      float left = 0, right = 0;
+      for (int i = 0; i < 44100; ++i) {
+        left = std::max(left, std::fabs(st[2 * i]));
+        right = std::max(right, std::fabs(st[2 * i + 1]));
+      }
+      check(left > 0.1f && right == 0.0f, "dividida: el clic no llega a la derecha");
+    }
+    c.set_split(false);
     c.set_clicks(nullptr, nullptr, 0);
     c.seek(0);
     check(onsets(run(c, 44100 * 2)).empty(), "sin pulsos: silencio");
@@ -248,6 +262,23 @@ int main(int argc, char** argv) {
 
   // 6 pistas (cascada): guitar y piano se suman; con solo una de las dos, se abren 4.
   check(m.stems() == 4, "4 pistas: stems() = 4");
+  {  // Salida dividida: pistas a 0,1 0,2 0,3 0,4
+    Mixer s;
+    check(s.open(dir, err), "abre para dividir");
+    for (int i = 0; i < 4; ++i) s.set_split_gain(i, i == 3 ? 1.0f : 0.0f, i == 3 ? 0.0f : 1.0f);
+    s.set_split(true);
+    s.play();
+    std::vector<float> st(2 * 2000);
+    s.render(st.data(), 2000);
+    check(std::fabs(st[3998] - 0.4f) < 1e-3 && std::fabs(st[3999] - 0.6f) < 1e-3,
+          "dividida: voz a la izquierda, resto a la derecha");
+    float first = 0;
+    for (int i = 0; i < 441; ++i) first = std::max(first, st[2 * i + 1]);
+    check(first <= 0.6f + 1e-3f, "dividida: al arrancar no se cuela la mezcla completa a la derecha");
+    s.set_split(false);
+    s.render(st.data(), 2000);
+    check(std::fabs(st[3998] - 1.0f) < 1e-3 && std::fabs(st[3999] - 1.0f) < 1e-3, "volver a estéreo normal");
+  }
   {
     const std::string d6 = dir + "/seis";
     std::filesystem::create_directories(d6);

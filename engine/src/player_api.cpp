@@ -213,6 +213,12 @@ void os_player_set_clicks(os_player* p, const double* seconds, const uint8_t* ac
 void os_player_set_click_gain(os_player* p, float gain) {
   if (p) p->mix.set_click_gain(gain);
 }
+void os_player_set_split(os_player* p, int on) {
+  if (p) p->mix.set_split(on != 0);
+}
+void os_player_set_split_gain(os_player* p, int stem, float left, float right) {
+  if (p) p->mix.set_split_gain(stem, left, right);
+}
 float os_player_level(os_player* p, int stem) { return p ? p->mix.take_level(stem) : 0.0f; }
 int os_player_waveform(const os_player* p, int stem, float* out, int n) {
   return p && p->mix.waveform(stem, out, n) ? OS_OK : OS_ERR_ARGS;

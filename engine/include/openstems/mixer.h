@@ -48,7 +48,11 @@ class Mixer {
   // Posición de hace [out_frames] de salida (lo que suena por el altavoz); respeta el bucle.
   int64_t position_behind(int64_t out_frames) const;
   void set_gain(int stem, float gain);  // 0 = silencio, 1 = original, hasta 2
-  // Aplica ya las ganancias pedidas, sin rampa. Solo con el mezclador parado (al exportar).
+  // Salida dividida (directo): cada pista se pasa a mono y va a la izquierda (auriculares) y a la
+  // derecha (público) con ganancias propias, que sustituyen a set_gain. El metrónomo solo suena a la izquierda.
+  void set_split(bool on) { split_req_ = on; }
+  void set_split_gain(int stem, float left, float right);  // 0..2
+  // Aplica ya las ganancias pedidas, sin rampa. Solo sin sonido (al exportar y al arrancar).
   void snap_gains();
   void set_loop(int64_t start, int64_t end);  // end <= start: sin bucle
   float take_level(int stem);  // pico desde la última lectura (0..)
@@ -74,6 +78,8 @@ class Mixer {
     int64_t frames = 0;
     std::atomic<float> target{1.0f};
     float gain = 1.0f;  // actual (solo el hilo de audio)
+    std::atomic<float> target_l{1.0f}, target_r{1.0f};  // salida dividida
+    float gain_l = 1.0f, gain_r = 1.0f;
     std::atomic<float> peak{0.0f};
   };
   void close();
@@ -90,6 +96,8 @@ class Mixer {
   int64_t len_ = 0;
   std::atomic<int64_t> pos_{0}, seek_req_{-1}, loop_a_{0}, loop_b_{0};
   std::atomic<int> state_{kStopped};
+  std::atomic<bool> split_req_{false};
+  float split_ = 0.0f;  // 0 = estéreo normal, 1 = dividida (solo el hilo de audio)
   std::atomic<float> tempo_req_{1.0f}, pitch_req_{0.0f};
 
   // Solo el hilo de audio:
@@ -113,7 +121,7 @@ class Mixer {
   std::atomic<float> click_gain_{0.0f};
   // Voz del clic (solo el hilo de audio):
   int click_left_ = 0;  // frames que le quedan al clic que suena
-  float click_w_ = 0.0f, click_ph_ = 0.0f, click_amp_ = 0.0f, click_decay_ = 1.0f;
+  float click_w_ = 0.0f, click_ph_ = 0.0f, click_amp_ = 0.0f, click_decay_ = 1.0f, click_top_ = 1.0f;
 };
 
 }  // namespace openstems

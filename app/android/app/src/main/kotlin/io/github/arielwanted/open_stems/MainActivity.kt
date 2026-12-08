@@ -9,6 +9,7 @@ import android.os.Looper
 import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -21,12 +22,15 @@ import java.util.concurrent.Executors
  *    {path, name}, o null si se cancela. El motor lee una ruta normal.
  *  - sha256: huella de un archivo (modelos descargados), en un hilo aparte.
  *  - info: carpetas de la app, RAM total y núcleos.
+ *  - keepScreenOn: pantalla siempre encendida (directo).
  *  - createDocument/copyToUri/deleteDocument: «guardar como» de la mezcla, sin permisos.
  *  - exportFiles: copia varios archivos a la carpeta que elija el usuario.
+ *  - pickFolder/copyFromUri: abrir una canción ya separada que esté en una carpeta.
  */
 class MainActivity : FlutterActivity() {
     private var pending: MethodChannel.Result? = null
     private var pendingExport: MethodChannel.Result? = null
+    private var pendingFolder: MethodChannel.Result? = null
     private var exportList: List<Map<String, String>> = emptyList()
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -38,6 +42,9 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "pickAudio" -> pickAudio(result)
                     "info" -> result.success(info())
+                    "pickFolder" -> pickFolder(result)
+                    "copyFromUri" ->
+                        copyFromUri(call.argument<String>("uri"), call.argument<String>("path"), result)
                     "createDocument" -> createDocument(call.argument<String>("name"), result)
                     "exportFiles" -> exportFiles(call.argument("files"), result)
                     "copyToUri" ->
@@ -49,6 +56,12 @@ class MainActivity : FlutterActivity() {
                     "freeSpace" -> result.success(
                         StatFs((getExternalFilesDir(null) ?: filesDir).absolutePath).availableBytes
                     )
+                    "keepScreenOn" -> {
+                        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                        if (call.argument<Boolean>("on") == true) window.addFlags(flag)
+                        else window.clearFlags(flag)
+                        result.success(null)
+                    }
                     "sha256" -> sha256(call.argument<String>("path"), result)
                     "openUrl" -> {
                         val u = call.argument<String>("url")
@@ -112,6 +125,69 @@ class MainActivity : FlutterActivity() {
             type = "audio/*"
         }
         startActivityForResult(intent, PICK_AUDIO)
+    }
+
+    private fun pickFolder(result: MethodChannel.Result) {
+        if (pendingFolder != null) {
+            result.error("busy", "ya hay un selector abierto", null)
+            return
+        }
+        pendingFolder = result
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER)
+        } catch (e: android.content.ActivityNotFoundException) {
+            pendingFolder = null
+            result.error("folder", "no hay selector de archivos", null)
+        }
+    }
+
+    /** Nombre de la carpeta y de sus archivos: {name, files: {nombre: uri}}. */
+    private fun listFolder(tree: Uri, result: MethodChannel.Result) {
+        io.execute {
+            try {
+                val id = DocumentsContract.getTreeDocumentId(tree)
+                var folder = id.substringAfterLast('/').substringAfterLast(':')
+                val doc = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+                contentResolver.query(doc, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                    if (it.moveToFirst() && !it.isNull(0)) folder = it.getString(0)
+                }
+                val files = HashMap<String, String>()
+                contentResolver.query(
+                    DocumentsContract.buildChildDocumentsUriUsingTree(tree, id),
+                    arrayOf(
+                        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    ),
+                    null, null, null,
+                )?.use {
+                    while (it.moveToNext()) {
+                        files[it.getString(1)] =
+                            DocumentsContract.buildDocumentUriUsingTree(tree, it.getString(0)).toString()
+                    }
+                }
+                main.post { result.success(mapOf("name" to folder, "files" to files)) }
+            } catch (e: Exception) {
+                main.post { result.error("folder", e.message ?: "no se pudo leer la carpeta", null) }
+            }
+        }
+    }
+
+    private fun copyFromUri(uri: String?, path: String?, result: MethodChannel.Result) {
+        if (uri == null || path == null) {
+            result.error("args", "faltan datos", null)
+            return
+        }
+        io.execute {
+            try {
+                contentResolver.openInputStream(Uri.parse(uri)).use { input ->
+                    requireNotNull(input) { "no se pudo abrir el archivo" }
+                    File(path).outputStream().use { input.copyTo(it, 1 shl 16) }
+                }
+                main.post { result.success(null) }
+            } catch (e: Exception) {
+                main.post { result.error("copy", e.message ?: "no se pudo leer el archivo", null) }
+            }
+        }
     }
 
     private fun createDocument(name: String?, result: MethodChannel.Result) {
@@ -229,6 +305,14 @@ class MainActivity : FlutterActivity() {
             onExportResult(requestCode, data?.data.takeIf { resultCode == Activity.RESULT_OK })
             return
         }
+        if (requestCode == PICK_FOLDER) {
+            val result = pendingFolder ?: return
+            pendingFolder = null
+            val tree = data?.data
+            if (resultCode != Activity.RESULT_OK || tree == null) result.success(null)
+            else listFolder(tree, result)
+            return
+        }
         if (requestCode != PICK_AUDIO) return
         val result = pending ?: return
         pending = null
@@ -266,6 +350,7 @@ class MainActivity : FlutterActivity() {
         private const val PICK_AUDIO = 4242
         private const val CREATE_DOCUMENT = 4243
         private const val PICK_TREE = 4244
+        private const val PICK_FOLDER = 4245
         private const val WAV_MIME = "audio/x-wav"
     }
 }

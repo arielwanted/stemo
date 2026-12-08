@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 
+import 'engine/song_import.dart';
 import 'engine/separation_job.dart';
 import 'engine/stem_player.dart';
 import 'licenses.dart';
@@ -434,6 +435,89 @@ class _LibraryScreenState extends State<LibraryScreen> {
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(text)));
 
+  bool _importing = false;
+
+  /// Abre una canción que ya está separada en una carpeta: copia sus pistas a la app.
+  Future<void> _openFolder() async {
+    final info = _info!;
+    final temp = Directory('${info.filesDir}/importando');
+    setState(() => _importing = true);
+    try {
+      final picked = await _platform.invokeMapMethod<String, Object?>(
+        'pickFolder',
+      );
+      if (picked == null || !mounted) return;
+      final files = (picked['files']! as Map).cast<String, String>();
+      final songs = songsInFolder(picked['name']! as String, files.keys);
+      if (songs.isEmpty) {
+        _message(
+          tr(
+            'Ahí no hay una canción separada: hacen falta los WAV de voz, batería, bajo y otros',
+            'No separated song there: it needs the vocals, drums, bass and other WAV files',
+          ),
+        );
+        return;
+      }
+      final title = songs.length == 1
+          ? songs.keys.first
+          : await showDialog<String>(
+              context: context,
+              builder: (context) => SimpleDialog(
+                title: Text(tr('¿Qué canción?', 'Which song?')),
+                children: [
+                  for (final t in songs.keys)
+                    SimpleDialogOption(
+                      onPressed: () => Navigator.pop(context, t),
+                      child: Text(t),
+                    ),
+                ],
+              ),
+            );
+      if (title == null || !mounted) return;
+      _message(tr('Copiando las pistas…', 'Copying the stems…'));
+      if (temp.existsSync()) temp.deleteSync(recursive: true);
+      temp.createSync(recursive: true);
+      final wanted = {
+        for (final e in songs[title]!.entries) '${e.key.name}.wav': e.value,
+        // Los datos solo valen si la carpeta es de una única canción.
+        if (songs.length == 1)
+          for (final f in songDataFiles)
+            if (files.containsKey(f)) f: f,
+      };
+      for (final e in wanted.entries) {
+        await _platform.invokeMethod<void>('copyFromUri', {
+          'uri': files[e.value],
+          'path': '${temp.path}/${e.key}',
+        });
+      }
+      StemPlayer.open(temp.path).dispose(); // formato que no vale: StateError
+      final root = '${info.filesDir}/stems';
+      Directory(root).createSync(recursive: true);
+      final base = songFolderName(title);
+      var dir = '$root/$base';
+      for (var n = 2; Directory(dir).existsSync(); n++) {
+        dir = '$root/$base ($n)';
+      }
+      temp.renameSync(dir);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      _scanSongs();
+      _openPlayer(dir);
+    } on PlatformException catch (e) {
+      if (mounted) _message(_openError(e.message));
+    } on FileSystemException catch (e) {
+      if (mounted) _message(_openError(e.message));
+    } on StateError catch (e) {
+      if (mounted) _message(_openError(e.message));
+    } finally {
+      if (temp.existsSync()) temp.deleteSync(recursive: true);
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
+  String _openError(String? why) =>
+      tr('No se pudo abrir la canción: $why', 'Couldn\'t open the song: $why');
+
   Future<void> _separateSheet() async {
     final picked = await showModalBottomSheet<Quality>(
       context: context,
@@ -727,6 +811,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                 ),
                               ),
                             ),
+                          ),
+                          IconButton(
+                            tooltip: tr(
+                              'Abrir canción ya separada',
+                              'Open a separated song',
+                            ),
+                            onPressed: _importing ? null : _openFolder,
+                            icon: const Icon(Icons.folder_open_rounded),
                           ),
                           IconButton(
                             tooltip: tr('Ajustes', 'Settings'),

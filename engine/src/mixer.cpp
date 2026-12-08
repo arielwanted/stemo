@@ -143,7 +143,18 @@ void Mixer::set_gain(int stem, float gain) {
 }
 
 void Mixer::snap_gains() {
-  for (auto& s : st_) s.gain = s.target.load();
+  for (auto& s : st_) {
+    s.gain = s.target.load();
+    s.gain_l = s.target_l.load();
+    s.gain_r = s.target_r.load();
+  }
+  split_ = split_req_.load() ? 1.0f : 0.0f;
+}
+
+void Mixer::set_split_gain(int stem, float left, float right) {
+  if (stem < 0 || stem >= count_) return;
+  st_[stem].target_l = std::clamp(left, 0.0f, 2.0f);
+  st_[stem].target_r = std::clamp(right, 0.0f, 2.0f);
 }
 
 void Mixer::set_loop(int64_t start, int64_t end) {
@@ -196,13 +207,21 @@ int Mixer::mix_source(float* buf, int n) {
     }
     if (src_pos_ >= len_) break;
     loop_env_ = approach(loop_env_, loop_jump_ ? 0.0f : 1.0f, kRamp);
+    split_ = approach(split_, split_req_.load(std::memory_order_relaxed) ? 1.0f : 0.0f, kRamp);
     float l = 0.0f, r = 0.0f;
     for (int s = 0; s < ns; ++s) {
       Stem& st = st_[s];
       st.gain = approach(st.gain, st.target.load(std::memory_order_relaxed), kRamp);
       const int16_t* p = st.data + 2 * src_pos_;
       const float g = st.gain * scale;
-      const float sl = p[0] * g, sr = p[1] * g;
+      float sl = p[0] * g, sr = p[1] * g;
+      st.gain_l = approach(st.gain_l, st.target_l.load(std::memory_order_relaxed), kRamp);
+      st.gain_r = approach(st.gain_r, st.target_r.load(std::memory_order_relaxed), kRamp);
+      if (split_ > 0.0f) {  // fundido de estéreo a dos monos independientes
+        const float mono = (float(p[0]) + float(p[1])) * 0.5f * scale;
+        sl += split_ * (mono * st.gain_l - sl);
+        sr += split_ * (mono * st.gain_r - sr);
+      }
       l += sl;
       r += sr;
       peak[s] = std::max(peak[s], std::max(std::fabs(sl), std::fabs(sr)));
@@ -282,11 +301,12 @@ void Mixer::set_clicks(const double* seconds, const uint8_t* accent, int n) {
 
 void Mixer::start_click(bool accent) {
   constexpr float kPi = 3.14159265f;
-  click_left_ = kRate * 40 / 1000;  // 40 ms
+  click_left_ = kRate * 50 / 1000;  // 50 ms
   click_w_ = 2.0f * kPi * (accent ? 1760.0f : 1320.0f) / kRate;
   click_ph_ = 0.0f;
-  click_amp_ = (accent ? 0.55f : 0.35f) * click_gain_.load(std::memory_order_relaxed);
-  click_decay_ = std::exp(-1.0f / (0.008f * kRate));  // cae a 1/e en 8 ms
+  click_amp_ = (accent ? 1.1f : 0.8f) * click_gain_.load(std::memory_order_relaxed);
+  click_top_ = accent ? 0.98f : 0.72f;  // topes distintos: el acento se nota también al máximo
+  click_decay_ = std::exp(-1.0f / (0.015f * kRate));  // cae a 1/e en 15 ms
 }
 
 // Suma los clics: la salida de este bloque corresponde (aprox. lineal) a las posiciones p0..p1 de la canción.
@@ -319,6 +339,7 @@ void Mixer::render_clicks(float* out, int frames, int64_t p0, int64_t p1) {
     }  // otro salto (seek): sin clics en este bloque
     clicks_busy_.store(false, std::memory_order_release);
   }
+  const bool split = split_req_.load(std::memory_order_relaxed);
   int k = 0;
   for (int i = 0; i < frames; ++i) {
     while (k < count && starts[k] <= i) start_click(accents[k++]);
@@ -326,12 +347,13 @@ void Mixer::render_clicks(float* out, int frames, int64_t p0, int64_t p1) {
       if (k >= count) break;
       continue;
     }
-    const float s = std::sin(click_ph_) * click_amp_;
+    // Recortado a propósito: con la misma altura de pico suena bastante más fuerte.
+    const float s = std::clamp(std::sin(click_ph_) * click_amp_, -click_top_, click_top_);
     click_ph_ += click_w_;
     click_amp_ *= click_decay_;
     --click_left_;
-    out[2 * i] += s;
-    out[2 * i + 1] += s;
+    out[2 * i] = std::clamp(out[2 * i] + s, -1.0f, 1.0f);
+    if (!split) out[2 * i + 1] = std::clamp(out[2 * i + 1] + s, -1.0f, 1.0f);  // dividida: el clic nunca va al público
   }
 }
 
@@ -350,6 +372,7 @@ void Mixer::render_music(float* out, int frames) {
     return;
   }
   if (!running_) {  // arranque (o tras stop_now): seguir desde la posición publicada
+    snap_gains();  // la envolvente sube desde 0: sin chasquido y sin colar nada al otro lado
     resync(pos_.load());
     running_ = true;
   }

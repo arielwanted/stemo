@@ -14,11 +14,12 @@ import 'engine/chord_shapes.dart';
 import 'engine/chords.dart';
 import 'engine/export.dart';
 import 'engine/lyrics.dart';
+import 'engine/song_mix.dart';
 import 'engine/stem_player.dart';
 import 'ui/chord_diagram.dart';
 import 'ui/palette.dart';
 
-/// Reproductor en 4 pestañas: Mezcla (focos por pista), Letra, Acordes y Diagramas.
+/// Reproductor en 5 pestañas: Mezcla (focos por pista), Letra, Acordes, Diagramas y En vivo.
 /// El transporte (forma de onda, −5 / reproducir / +5, velocidad, tono, bucle) queda fijo abajo.
 class MixerScreen extends StatefulWidget {
   const MixerScreen({
@@ -78,6 +79,12 @@ class _MixerScreenState extends State<MixerScreen> {
   double _dragHeight =
       0.75; // altura del foco sin redondear durante el deslizamiento
 
+  // Directo: la salida dividida vale para toda la sesión; el volumen de cada lado (1 = el de Mezcla),
+  // como el resto de la mezcla, es de cada canción.
+  static bool _split = false;
+  final _left = <Stem, double>{}, _right = <Stem, double>{};
+  static const _platform = MethodChannel('open_stems/platform');
+
   ChordChart? _rawChords; // tal como los da Chordino
   ChordChart? _chords; // lo que se muestra, según [_chordLevel]
   // Elegido una vez, vale para todas las canciones de la sesión.
@@ -118,6 +125,9 @@ class _MixerScreenState extends State<MixerScreen> {
     super.initState();
     try {
       _player = StemPlayer.open(widget.stemsDir);
+      _restoreMix();
+      _player!.setSplit(_split);
+      if (_split) _keepScreenOn(true);
       _player!.waveforms().then((w) {
         final n = w.values.first.length;
         final mix = Float32List(n);
@@ -174,7 +184,12 @@ class _MixerScreenState extends State<MixerScreen> {
       _error = e.message;
     }
     // Sin servicio en primer plano todavía: al salir de la app se pausa.
-    _life = AppLifecycleListener(onHide: _pause);
+    _life = AppLifecycleListener(
+      onHide: () {
+        _pause();
+        _saveMix();
+      },
+    );
     _tick = Timer.periodic(const Duration(milliseconds: 33), (_) => _update());
   }
 
@@ -185,6 +200,8 @@ class _MixerScreenState extends State<MixerScreen> {
     _chordScroll.dispose();
     _chordsProgress.dispose();
     _lyricsProgress.dispose();
+    _saveMix();
+    if (_split) _keepScreenOn(false);
     _player?.dispose();
     super.dispose();
   }
@@ -211,6 +228,33 @@ class _MixerScreenState extends State<MixerScreen> {
     }
   }
 
+  void _restoreMix() {
+    final m = SongMix.load(widget.stemsDir);
+    _volume.addAll(m.volume);
+    _left.addAll(m.left);
+    _right.addAll(m.right);
+    _muted.addAll(m.muted);
+    _solo.addAll(m.solo);
+    _tempoPct = m.tempoPct;
+    _pitch = m.pitch;
+    _applyGains();
+    _player!.setTempo(_tempoPct / 100);
+    _player!.setPitch(_pitch);
+  }
+
+  void _saveMix() {
+    if (_player == null) return; // no llegó a abrirse: no pisar lo guardado
+    SongMix()
+      ..volume.addAll(_volume)
+      ..left.addAll(_left)
+      ..right.addAll(_right)
+      ..muted.addAll(_muted)
+      ..solo.addAll(_solo)
+      ..tempoPct = _tempoPct
+      ..pitch = _pitch
+      ..save(widget.stemsDir);
+  }
+
   _StemState _state(Stem s) {
     if (_solo.isNotEmpty) {
       return _solo.contains(s) ? _StemState.soloed : _StemState.silencedBySolo;
@@ -233,7 +277,9 @@ class _MixerScreenState extends State<MixerScreen> {
     final p = _player;
     if (p == null) return;
     for (final s in p.stems) {
-      p.setGain(s, _audible(s) ? _volume[s]! : 0);
+      final g = _audible(s) ? _volume[s]! : 0.0;
+      p.setGain(s, g);
+      p.setSplitGain(s, g * (_left[s] ?? 1), g * (_right[s] ?? 1));
     }
   }
 
@@ -261,6 +307,24 @@ class _MixerScreenState extends State<MixerScreen> {
   void _setVolume(Stem s, double v) {
     setState(() {
       _volume[s] = (v * 20).round().clamp(0, 40) / 20; // pasos de 5 %
+      _applyGains();
+    });
+  }
+
+  // Si la pantalla se apaga, la app se oculta y la canción se pausa: en directo no puede pasar.
+  void _keepScreenOn(bool on) =>
+      _platform.invokeMethod<void>('keepScreenOn', {'on': on}).ignore();
+
+  void _setSplit(bool on) {
+    HapticFeedback.selectionClick();
+    setState(() => _split = on);
+    _player!.setSplit(on);
+    _keepScreenOn(on);
+  }
+
+  void _setSide(Map<Stem, double> side, Stem s, double v) {
+    setState(() {
+      side[s] = (v * 20).round() / 20; // pasos de 5 %
       _applyGains();
     });
   }
@@ -434,6 +498,7 @@ class _MixerScreenState extends State<MixerScreen> {
     return [
       if (key != null) transposeChord(key.label, _pitch),
       if (_beats != null) '$_heardBpm BPM',
+      if (_split) tr('Salida dividida', 'Split output'),
     ].join(' · ');
   }
 
@@ -445,7 +510,7 @@ class _MixerScreenState extends State<MixerScreen> {
     final p = _player;
     final t = Theme.of(context).textTheme;
     return DefaultTabController(
-      length: 4,
+      length: 5,
       child: Scaffold(
         body: SafeArea(
           child: Column(
@@ -535,6 +600,7 @@ class _MixerScreenState extends State<MixerScreen> {
                       _lyricsTab(),
                       _chordsTab(),
                       _diagramsTab(),
+                      _liveTab(),
                     ],
                   ),
                 ),
@@ -591,6 +657,127 @@ class _MixerScreenState extends State<MixerScreen> {
           const SizedBox(height: 8),
         ],
       ),
+    );
+  }
+
+  /// Pestaña En vivo: izquierda = auriculares (con metrónomo), derecha = público (nunca con clic).
+  Widget _liveTab() {
+    final t = Theme.of(context).textTheme;
+    final muted = t.bodySmall?.copyWith(color: Palette.muted);
+    Widget side(Stem s, Map<Stem, double> levels, String name) {
+      final v = levels[s] ?? 1;
+      final percent = '${(v * 100).round()} %';
+      return Expanded(
+        flex: 4,
+        child: Column(
+          children: [
+            Semantics(
+              label: '${s.label}, $name',
+              child: SliderTheme(
+                data: SliderTheme.of(context)
+                    .copyWith(tickMarkShape: SliderTickMarkShape.noTickMark),
+                child: Slider(
+                  max: 2,
+                  divisions: 40,
+                  value: v,
+                  label: percent,
+                  semanticFormatterCallback: (x) => '${(x * 100).round()} %',
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  onChanged: _split ? (x) => _setSide(levels, s, x) : null,
+                ),
+              ),
+            ),
+            ExcludeSemantics(child: Text(percent, style: muted)),
+          ],
+        ),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(tr('Salida dividida', 'Split output')),
+          subtitle: Text(
+            _split && _playing
+                ? tr('Pausa para desactivarla', 'Pause to turn it off')
+                : tr(
+                    'Izquierda: tus auriculares. Derecha: público, en mono y sin clic.',
+                    'Left: your headphones. Right: audience, mono and no click.',
+                  ),
+            style: muted,
+          ),
+          value: _split,
+          // Quitarla sonando mandaría el clic al público.
+          onChanged: _split && _playing ? null : _setSplit,
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(tr('Metrónomo', 'Metronome')),
+          subtitle: Text(
+            _beatsError ??
+                (_beats == null
+                    ? tr('Calculando pulsos…', 'Finding the beat…')
+                    : _split
+                    ? tr('Solo en tus auriculares', 'Headphones only')
+                    : tr('Suena en los dos lados', 'Plays on both sides')),
+            style: muted,
+          ),
+          value: _clickOn && _beats != null,
+          onChanged: _beats == null ? null : (v) => _setClick(on: v),
+        ),
+        if (_clickOn && _beats != null)
+          Slider(
+            min: 0.1,
+            max: 2,
+            value: _clickVol,
+            label: '${(_clickVol * 100).round()} %',
+            divisions: 19,
+            onChanged: (v) => _setClick(volume: v),
+          ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            const SizedBox(width: 28),
+            const Spacer(flex: 3),
+            for (final h in [
+              tr('Izq.\nAuriculares', 'Left\nPhones'),
+              tr('Der.\nPúblico', 'Right\nAudience'),
+            ])
+              Expanded(
+                flex: 4,
+                child: Text(h, textAlign: TextAlign.center, style: muted),
+              ),
+          ],
+        ),
+        for (final s in _stemRows.expand((r) => r))
+          Row(
+            children: [
+              Icon(_icons[s], size: 20, color: Palette.muted),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 3,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(s.label),
+                    if (!_audible(s))
+                      Text(
+                        tr('Silenciada en Mezcla', 'Muted in Mix'),
+                        style: muted,
+                      ),
+                  ],
+                ),
+              ),
+              side(s, _left, tr('auriculares', 'headphones')),
+              side(s, _right, tr('público', 'audience')),
+            ],
+          ),
+      ],
     );
   }
 
@@ -1441,7 +1628,7 @@ class _MixerScreenState extends State<MixerScreen> {
             ),
           const SizedBox(height: 12),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             child: Text(
               l.manual
                   ? tr(
@@ -2260,8 +2447,8 @@ class _Tabs extends StatelessWidget {
         ),
         labelColor: Palette.onFill,
         unselectedLabelColor: Palette.muted,
-        labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-        unselectedLabelStyle: const TextStyle(fontSize: 13),
+        labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+        unselectedLabelStyle: const TextStyle(fontSize: 12),
         labelPadding: EdgeInsets.zero,
         splashBorderRadius: BorderRadius.circular(10),
         tabs: [
@@ -2269,6 +2456,7 @@ class _Tabs extends StatelessWidget {
           Tab(height: 40, text: tr('Letra', 'Lyrics')),
           Tab(height: 40, text: tr('Acordes', 'Chords')),
           Tab(height: 40, text: tr('Diagramas', 'Diagrams')),
+          Tab(height: 40, text: tr('En vivo', 'Live')),
         ],
       ),
     );
