@@ -6,17 +6,20 @@
 
 A **free, open-source** Android app that splits a song into stems (vocals, drums, bass, other) **on your phone**,
 so you can practise with them: mute or turn up each track, and change tempo and key.
+And to **play live with backing tracks**, with the click in your own headphones.
 
 A free alternative to apps like Moises. Stemo is an independent project, not affiliated with Moises.
 
 > The app is available in **English and Spanish**. A few error messages are still in Spanish only.
 
 <p align="center">
-  <img src="docs/capturas/stemo-1-ajustes.png" width="19%" alt="Song options">
-  <img src="docs/capturas/stemo-2-mezcla.png" width="19%" alt="Mixer">
-  <img src="docs/capturas/stemo-3-letra.png" width="19%" alt="Lyrics with chords">
-  <img src="docs/capturas/stemo-4-acordes.png" width="19%" alt="Chords by bar">
-  <img src="docs/capturas/stemo-5-diagramas.png" width="19%" alt="Guitar diagrams">
+  <img src="docs/capturas/stemo-1-canciones.png" width="23%" alt="Your songs">
+  <img src="docs/capturas/stemo-2-mezcla.png" width="23%" alt="Mixer">
+  <img src="docs/capturas/stemo-3-letra.png" width="23%" alt="Lyrics with chords">
+  <img src="docs/capturas/stemo-4-acordes.png" width="23%" alt="Chords by bar">
+  <img src="docs/capturas/stemo-5-diagramas.png" width="23%" alt="Guitar diagrams">
+  <img src="docs/capturas/stemo-6-envivo.png" width="23%" alt="Live: split output">
+  <img src="docs/capturas/stemo-7-opciones.png" width="23%" alt="Song options">
 </p>
 
 ## Principles
@@ -32,6 +35,19 @@ A free alternative to apps like Moises. Stemo is an independent project, not aff
 - **WAV export**: the mix exactly as it sounds, or the separate tracks, to any folder you choose.
 - A warning before separating on phones with little memory.
 - **Chords** with diagrams and time-synced **lyrics**.
+- Every song **remembers its mix**: volumes, mutes, tempo and key.
+- **Open already separated songs** from a folder (vocals, drums, bass and other; guitar and piano optional).
+  16-bit stereo 44.1 kHz WAV only.
+
+## Play live with backing tracks
+
+Use Stemo as a **multitrack / backing track player** at rehearsal, at church or on stage:
+
+- **Split output:** your headphones on the left (with the click); the audience on the right, mono and with no click.
+- Each track has its **own level on each side**: take out whatever your band is going to play.
+- The screen stays on while split output is enabled.
+
+You need a Y cable that splits the left and right channels. Soundcheck before you play.
 
 | Mode (name in the app) | What it does |
 |---|---|

@@ -6,15 +6,18 @@
 
 App Android **libre y gratuita** que separa una canción en pistas (voz, batería, bajo y otros) **en tu propio teléfono**,
 para practicar con ellas: silenciar o subir cada pista y cambiar el tempo y el tono.
+Y también para **tocar en vivo con secuencias** (pistas de acompañamiento) y metrónomo en tus auriculares.
 
 Una alternativa gratuita a apps como Moises. Stemo es un proyecto independiente, sin relación con Moises.
 
 <p align="center">
-  <img src="docs/capturas/stemo-1-ajustes.png" width="19%" alt="Opciones de la canción">
-  <img src="docs/capturas/stemo-2-mezcla.png" width="19%" alt="Mezcla">
-  <img src="docs/capturas/stemo-3-letra.png" width="19%" alt="Letra con acordes">
-  <img src="docs/capturas/stemo-4-acordes.png" width="19%" alt="Acordes por compás">
-  <img src="docs/capturas/stemo-5-diagramas.png" width="19%" alt="Diagramas de guitarra">
+  <img src="docs/capturas/stemo-1-canciones.png" width="23%" alt="Tus canciones">
+  <img src="docs/capturas/stemo-2-mezcla.png" width="23%" alt="Mezcla">
+  <img src="docs/capturas/stemo-3-letra.png" width="23%" alt="Letra con acordes">
+  <img src="docs/capturas/stemo-4-acordes.png" width="23%" alt="Acordes por compás">
+  <img src="docs/capturas/stemo-5-diagramas.png" width="23%" alt="Diagramas de guitarra">
+  <img src="docs/capturas/stemo-6-envivo.png" width="23%" alt="En vivo: salida dividida">
+  <img src="docs/capturas/stemo-7-opciones.png" width="23%" alt="Opciones de la canción">
 </p>
 
 ## Principios
@@ -31,6 +34,19 @@ Una alternativa gratuita a apps como Moises. Stemo es un proyecto independiente,
 - **Exportar en WAV**: la mezcla tal como suena, o las pistas sueltas, en la carpeta que elijas.
 - Aviso antes de separar en teléfonos con poca memoria.
 - **Acordes** con diagramas y **letra** con tiempos.
+- Cada canción **recuerda su mezcla**: volúmenes, silencios, tempo y tono.
+- **Abrir canciones ya separadas** desde una carpeta (voz, batería, bajo y otros; guitarra y piano opcionales).
+  Solo WAV de 16 bits, estéreo, 44,1 kHz.
+
+## Tocar en vivo con secuencias
+
+Usa Stemo como **reproductor de secuencias** (multipistas, *backing tracks*) en el ensayo, en la iglesia o en el escenario:
+
+- **Salida dividida:** por la izquierda, tus auriculares (con el metrónomo); por la derecha, el público, en mono y sin clic.
+- Volumen de cada pista **por separado en cada lado**: quita de las salidas lo que va a tocar tu banda.
+- La pantalla no se apaga mientras la salida dividida está activada.
+
+Necesitas un cable en Y que separe los canales izquierdo y derecho. Prueba el sonido antes de tocar.
 
 | Modo | Qué hace |
 |---|---|
@@ -65,7 +81,7 @@ Tu correo solo lo ve el autor del proyecto y se usa únicamente para la prueba. 
 
 ## Estado
 
-Primera versión en preparación. Funciona de punta a punta en el teléfono (separar, mezclar, acordes, letra);
+En desarrollo. Funciona de punta a punta en el teléfono (separar, mezclar, acordes, letra);
 falta medir en más modelos de teléfono.
 
 ## Compilar desde el código
