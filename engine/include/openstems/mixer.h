@@ -1,4 +1,4 @@
-// Mezclador de las pistas separadas (4, o 6 con guitarra y piano): lee los WAV del motor (PCM 16 bits estéreo 44,1 kHz)
+// Mezclador de las pistas separadas (4, o 6 con guitarra y piano) o de una secuencia multipista: lee los WAV del motor (PCM 16 bits estéreo 44,1 kHz)
 // proyectados en memoria (mmap: no ocupan RAM propia) y los mezcla en el hilo de audio.
 //
 // render() es lo único que corre en el hilo de audio: sin bloqueos ni reservas de memoria.
@@ -20,8 +20,9 @@ namespace openstems {
 
 class Mixer {
  public:
-  // Orden de los WAV: drums, bass, other, vocals y, si están las dos, guitar, piano.
-  static constexpr int kMinStems = 4, kMaxStems = 6;
+  // Separadas: drums, bass, other, vocals y, si están las dos, guitar, piano.
+  // Multipista: track01, track02… (hasta kMaxStems, sin huecos).
+  static constexpr int kMaxStems = 32;
   static constexpr int kRate = 44100;
 
   Mixer();
@@ -29,10 +30,12 @@ class Mixer {
   Mixer& operator=(const Mixer&) = delete;
   ~Mixer();
 
-  // Abre <dir>/drums.wav, bass.wav, other.wav, vocals.wav y, si existen las dos, guitar.wav y piano.wav.
+  // Si existe <dir>/track01.wav abre la secuencia multipista; si no, drums.wav, bass.wav, other.wav,
+  // vocals.wav y, si existen las dos, guitar.wav y piano.wav. Las pistas pueden durar distinto:
+  // la canción dura lo que la más larga.
   bool open(const std::string& dir, std::string& err);
   int64_t length() const { return len_; }
-  int stems() const { return count_; }  // 4 o 6 (0 si no está abierto)
+  int stems() const { return count_; }  // 4, 6 o las de la secuencia (0 si no está abierto)
 
   // Hilo de audio: escribe frames estéreo intercalados en out.
   void render(float* out, int frames);

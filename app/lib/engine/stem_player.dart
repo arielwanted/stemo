@@ -1,6 +1,7 @@
 // Envoltorio Dart del reproductor nativo (os_player_*). Todas las llamadas vuelven enseguida.
 import '../i18n.dart';
 
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
@@ -10,32 +11,86 @@ import 'package:ffi/ffi.dart';
 
 import 'openstems_ffi.dart';
 
-/// Pistas en el orden del motor (índice = número de pista en la API C).
-enum Stem {
-  drums,
-  bass,
-  other,
-  vocals,
-  // Solo en canciones separadas en «Completo» (cascada de 6 pistas).
-  guitar,
-  piano;
+/// Una pista, en el orden del motor (índice = número de pista en la API C). O es de una canción
+/// separada (las seis constantes) o de una secuencia multipista ([Stem.track]).
+class Stem {
+  const Stem._(this.index, this.name) : _label = null;
 
-  String get label => switch (this) {
-    drums => tr('Batería', 'Drums'),
-    bass => tr('Bajo', 'Bass'),
-    other => tr('Otros', 'Other'),
-    vocals => tr('Voz', 'Vocals'),
-    guitar => tr('Guitarra', 'Guitar'),
-    piano => tr('Piano', 'Piano'),
-  };
+  /// Pista [index] (desde 0) de una secuencia: su archivo es `track01.wav`… y [label] solo se muestra.
+  Stem.track(this.index, String label)
+    : name = trackName(index),
+      _label = label;
+
+  static String trackName(int index) =>
+      'track${'${index + 1}'.padLeft(2, '0')}';
+
+  static const drums = Stem._(0, 'drums'), bass = Stem._(1, 'bass');
+  static const other = Stem._(2, 'other'), vocals = Stem._(3, 'vocals');
+  // Solo en canciones separadas en «Completo» (cascada de 6 pistas).
+  static const guitar = Stem._(4, 'guitar'), piano = Stem._(5, 'piano');
+  static const values = [drums, bass, other, vocals, guitar, piano];
+
+  final int index;
+  final String name; // el del archivo y la clave en mix.json
+  final String? _label;
+
+  bool get isTrack => _label != null;
+
+  /// Clic o guía: nunca debe ir al público.
+  bool get isCue => _label != null && _cue.hasMatch(_label);
+  static final _cue = RegExp(
+    r'(^|[^a-záéíóúñ])(click|clic|claqueta|metr[oó]nomo|metronome|metro|gu[ií]a|guide|cues?)'
+    r'($|[^a-záéíóúñ])',
+    caseSensitive: false,
+  );
+
+  String get label =>
+      _label ??
+      switch (name) {
+        'drums' => tr('Batería', 'Drums'),
+        'bass' => tr('Bajo', 'Bass'),
+        'other' => tr('Otros', 'Other'),
+        'vocals' => tr('Voz', 'Vocals'),
+        'guitar' => tr('Guitarra', 'Guitar'),
+        _ => tr('Piano', 'Piano'),
+      };
+
+  @override
+  bool operator ==(Object other) => other is Stem && other.name == name;
+  @override
+  int get hashCode => name.hashCode;
 }
 
 class StemPlayer {
   StemPlayer._(this._lib, this._p, this._dir)
     : length = _lib.playerLength(_p),
-      stems = Stem.values.take(_lib.playerStems(_p)).toList();
+      stems = _stemsOf(_dir, _lib.playerStems(_p));
 
   static const sampleRate = 44100;
+
+  static List<Stem> _stemsOf(String dir, int n) {
+    if (!File('$dir/${Stem.trackName(0)}.wav').existsSync()) {
+      return Stem.values.take(n).toList();
+    }
+    var labels = const <Object?>[];
+    try {
+      labels = jsonDecode(File('$dir/tracks.json').readAsStringSync()) as List;
+    } on Object {
+      // Sin nombres: «Pista 1»…
+    }
+    return [
+      for (var i = 0; i < n; i++)
+        Stem.track(
+          i,
+          i < labels.length
+              ? '${labels[i]}'
+              : tr('Pista ${i + 1}', 'Track ${i + 1}'),
+        ),
+    ];
+  }
+
+  /// Secuencia importada: sin acordes, letra ni pulsos.
+  bool get multitrack => stems.first.isTrack;
 
   /// Lanza [StateError] con el motivo si las pistas no se pueden abrir.
   factory StemPlayer.open(String stemsDir) {
@@ -147,8 +202,8 @@ class StemPlayer {
         final p = Pointer<OsPlayer>.fromAddress(addr);
         final buf = calloc<Float>(n);
         try {
-          for (final s in Stem.values.take(count)) {
-            lib.playerWaveform(p, s.index, buf + s.index * blocks, blocks);
+          for (var i = 0; i < count; i++) {
+            lib.playerWaveform(p, i, buf + i * blocks, blocks);
           }
           return Float32List.fromList(buf.asTypedList(n));
         } finally {

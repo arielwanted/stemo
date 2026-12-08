@@ -17,7 +17,18 @@ namespace openstems {
 
 namespace {
 
-const char* const kNames[Mixer::kMaxStems] = {"drums", "bass", "other", "vocals", "guitar", "piano"};
+const char* const kNames[] = {"drums", "bass", "other", "vocals", "guitar", "piano"};
+const int16_t kSilence[2] = {0, 0};  // lo que "suena" en una pista que ya acabó
+
+std::string track_path(const std::string& dir, int i) {  // i desde 0 -> track01.wav
+  const std::string n = std::to_string(i + 1);
+  return dir + (n.size() < 2 ? "/track0" : "/track") + n + ".wav";
+}
+
+bool exists(const std::string& path) {
+  struct stat sb {};
+  return ::stat(path.c_str(), &sb) == 0;
+}
 constexpr int kRampFrames = Mixer::kRate / 100;   // 10 ms
 constexpr float kRamp = 1.0f / kRampFrames;          // de 0 a 1 en 10 ms
 
@@ -61,16 +72,16 @@ void Mixer::close() {
 
 bool Mixer::open(const std::string& dir, std::string& err) {
   close();
-  // guitar y piano solo cuentan si están las dos (cascada completa).
-  int n = kMinStems;
-  {
-    struct stat sb {};
-    if (::stat((dir + "/guitar.wav").c_str(), &sb) == 0 && ::stat((dir + "/piano.wav").c_str(), &sb) == 0)
-      n = kMaxStems;
+  const bool multi = exists(track_path(dir, 0));
+  int n = 4;
+  if (multi) {
+    for (n = 1; n < kMaxStems && exists(track_path(dir, n)); ++n) {}
+  } else if (exists(dir + "/guitar.wav") && exists(dir + "/piano.wav")) {
+    n = 6;  // guitar y piano solo cuentan si están las dos (cascada completa)
   }
   for (int i = 0; i < n; ++i) {
     Stem& s = st_[i];
-    const std::string path = dir + "/" + kNames[i] + ".wav";
+    const std::string path = multi ? track_path(dir, i) : dir + "/" + kNames[i] + ".wav";
     const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
     struct stat sb {};
     if (fd < 0 || fstat(fd, &sb) != 0 || sb.st_size < 44) {
@@ -110,7 +121,7 @@ bool Mixer::open(const std::string& dir, std::string& err) {
       close();
       return false;
     }
-    len_ = i == 0 ? s.frames : std::min(len_, s.frames);
+    len_ = std::max(len_, s.frames);
   }
   count_ = n;
   pos_ = 0;
@@ -176,7 +187,7 @@ bool Mixer::waveform(int stem, float* out, int n) const {
   for (int b = 0; b < n; ++b) {
     const int64_t a = len_ * b / n, e = std::max(a + 1, len_ * (b + 1) / n);
     int peak = 0;
-    for (int64_t i = 2 * a; i < 2 * e; ++i) peak = std::max(peak, std::abs(int(d[i])));
+    for (int64_t i = 2 * a; i < 2 * std::min(e, st_[stem].frames); ++i) peak = std::max(peak, std::abs(int(d[i])));
     out[b] = float(peak) / 32768.0f;
   }
   return true;
@@ -212,7 +223,7 @@ int Mixer::mix_source(float* buf, int n) {
     for (int s = 0; s < ns; ++s) {
       Stem& st = st_[s];
       st.gain = approach(st.gain, st.target.load(std::memory_order_relaxed), kRamp);
-      const int16_t* p = st.data + 2 * src_pos_;
+      const int16_t* p = src_pos_ < st.frames ? st.data + 2 * src_pos_ : kSilence;
       const float g = st.gain * scale;
       float sl = p[0] * g, sr = p[1] * g;
       st.gain_l = approach(st.gain_l, st.target_l.load(std::memory_order_relaxed), kRamp);

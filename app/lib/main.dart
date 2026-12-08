@@ -1,3 +1,6 @@
+import 'dart:isolate';
+import 'dart:convert';
+
 import 'i18n.dart';
 
 import 'dart:io';
@@ -246,11 +249,16 @@ class Song {
 
   DateTime _separatedAt() {
     try {
-      return File('${dir.path}/drums.wav').statSync().modified;
+      final first = isMultitrack ? Stem.trackName(0) : 'drums';
+      return File('${dir.path}/$first.wav').statSync().modified;
     } on FileSystemException {
       return dir.statSync().modified;
     }
   }
+
+  /// Secuencia importada (track01, track02…), no separada por la app.
+  bool get isMultitrack =>
+      File('${dir.path}/${Stem.trackName(0)}.wav').existsSync();
 
   /// Ya tiene guitarra y piano (Completo).
   bool get hasSixStems =>
@@ -258,14 +266,25 @@ class Song {
 
   /// Duración a partir del tamaño del WAV (PCM16 estéreo a 44,1 kHz, cabecera de 44 bytes).
   Duration? get duration {
-    final f = File('${dir.path}/vocals.wav');
-    if (!f.existsSync()) return null;
-    final frames = (f.lengthSync() - 44) ~/ 4;
+    var bytes = 0; // la pista más larga
+    for (var i = 0; i < maxTracks; i++) {
+      final f = File(
+        '${dir.path}/${isMultitrack ? Stem.trackName(i) : 'vocals'}.wav',
+      );
+      if (!f.existsSync()) break;
+      bytes = math.max(bytes, f.lengthSync());
+      if (!isMultitrack) break;
+    }
+    if (bytes == 0) return null;
+    final frames = (bytes - 44) ~/ 4;
     return Duration(milliseconds: frames * 1000 ~/ StemPlayer.sampleRate);
   }
 }
 
 const _stemFiles = ['vocals', 'drums', 'bass', 'other'];
+
+Future<void> _convert(String src, String dst) =>
+    Isolate.run(() => toStemWav(src, dst));
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key});
@@ -393,9 +412,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
             .listSync()
             .whereType<Directory>()
             .where(
-              (d) => _stemFiles.every(
-                (s) => File('${d.path}/$s.wav').existsSync(),
-              ),
+              (d) =>
+                  File('${d.path}/${Stem.trackName(0)}.wav').existsSync() ||
+                  _stemFiles.every(
+                    (s) => File('${d.path}/$s.wav').existsSync(),
+                  ),
             )
             .map(Song.new)
             .toList()
@@ -437,7 +458,37 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   bool _importing = false;
 
-  /// Abre una canción que ya está separada en una carpeta: copia sus pistas a la app.
+  /// Confirma que los audios de una carpeta son las pistas de una sola canción.
+  Future<bool> _confirmTracks(
+    List<({String label, String file})> tracks,
+  ) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(
+            tr(
+              '¿Abrir ${tracks.length} pistas como una canción?',
+              'Open ${tracks.length} tracks as one song?',
+            ),
+          ),
+          content: SingleChildScrollView(
+            child: Text(tracks.map((t) => t.label).join('\n')),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(tr('Cancelar', 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(tr('Abrir', 'Open')),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
+  /// Abre una canción que ya está separada, o una secuencia multipista: copia sus pistas a la app.
   Future<void> _openFolder() async {
     final info = _info!;
     final temp = Directory('${info.filesDir}/importando');
@@ -448,17 +499,58 @@ class _LibraryScreenState extends State<LibraryScreen> {
       );
       if (picked == null || !mounted) return;
       final files = (picked['files']! as Map).cast<String, String>();
-      final songs = songsInFolder(picked['name']! as String, files.keys);
-      if (songs.isEmpty) {
+      final folder = picked['name']! as String;
+      final songs = songsInFolder(folder, files.keys);
+      final tracks = tracksInFolder(files.keys);
+      var multi = songs.isEmpty;
+      if (multi && (tracks.length < 2 || tracks.length > maxTracks)) {
         _message(
           tr(
-            'Ahí no hay una canción separada: hacen falta los WAV de voz, batería, bajo y otros',
-            'No separated song there: it needs the vocals, drums, bass and other WAV files',
+            'Elige una carpeta con las pistas de una sola canción (de 2 a $maxTracks audios)',
+            'Pick a folder with the tracks of a single song (2 to $maxTracks audio files)',
           ),
         );
         return;
       }
-      final title = songs.length == 1
+      // Una canción separada con audios de más (clic, guía…): decide el usuario.
+      if (songs.length == 1 &&
+          tracks.length > songs.values.first.length &&
+          tracks.length <= maxTracks) {
+        final all = await showDialog<bool>(
+          context: context,
+          builder: (context) => SimpleDialog(
+            title: Text(tr('¿Qué pistas abro?', 'Which tracks?')),
+            children: [
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(
+                  tr(
+                    'Las ${songs.values.first.length} separadas',
+                    'The ${songs.values.first.length} stems',
+                  ),
+                ),
+              ),
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(
+                  tr(
+                    'Los ${tracks.length} audios de la carpeta',
+                    'All ${tracks.length} audio files',
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+        if (all == null || !mounted) return;
+        multi = all;
+      } else if (multi && !await _confirmTracks(tracks)) {
+        return;
+      }
+      if (!mounted) return;
+      final title = multi
+          ? folder
+          : songs.length == 1
           ? songs.keys.first
           : await showDialog<String>(
               context: context,
@@ -474,21 +566,49 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
             );
       if (title == null || !mounted) return;
-      _message(tr('Copiando las pistas…', 'Copying the stems…'));
       if (temp.existsSync()) temp.deleteSync(recursive: true);
       temp.createSync(recursive: true);
-      final wanted = {
-        for (final e in songs[title]!.entries) '${e.key.name}.wav': e.value,
-        // Los datos solo valen si la carpeta es de una única canción.
-        if (songs.length == 1)
-          for (final f in songDataFiles)
-            if (files.containsKey(f)) f: f,
+      final wanted = <String, String>{
+        if (multi)
+          for (var i = 0; i < tracks.length; i++)
+            Stem.trackName(i): tracks[i].file
+        else
+          for (final e in songs[title]!.entries) e.key.name: e.value,
       };
+      var done = 0;
       for (final e in wanted.entries) {
+        _message(
+          tr(
+            'Preparando las pistas… ${++done} de ${wanted.length}',
+            'Preparing the tracks… $done of ${wanted.length}',
+          ),
+        );
+        final free = await _platform.invokeMethod<int>('freeSpace') ?? 0;
+        if (free < 300 * 1000 * 1000) {
+          throw StateError(
+            tr('No queda espacio en el teléfono', 'The phone is out of space'),
+          );
+        }
+        final source = '${temp.path}/origen.${e.value.split('.').last}';
         await _platform.invokeMethod<void>('copyFromUri', {
           'uri': files[e.value],
-          'path': '${temp.path}/${e.key}',
+          'path': source,
         });
+        await _convert(source, '${temp.path}/${e.key}.wav');
+      }
+      // Los datos solo valen si la carpeta es de una única canción.
+      if (multi || songs.length == 1) {
+        for (final f in multi ? const {'mix.json'} : songDataFiles) {
+          if (!files.containsKey(f)) continue;
+          await _platform.invokeMethod<void>('copyFromUri', {
+            'uri': files[f],
+            'path': '${temp.path}/$f',
+          });
+        }
+      }
+      if (multi) {
+        File('${temp.path}/tracks.json')
+            .writeAsStringSync(jsonEncode([for (final t in tracks) t.label]));
       }
       StemPlayer.open(temp.path).dispose(); // formato que no vale: StateError
       final root = '${info.filesDir}/stems';
@@ -699,7 +819,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 overflow: TextOverflow.visible,
               ),
             ),
-            if (!song.hasSixStems && _available.contains(Quality.complete))
+            if (!song.isMultitrack &&
+                !song.hasSixStems &&
+                _available.contains(Quality.complete))
               ListTile(
                 leading: const Icon(Icons.auto_awesome_outlined),
                 title: Text(tr('Pasar a Completo', 'Upgrade to Full')),

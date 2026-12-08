@@ -46,7 +46,7 @@ abstract final class Palette {
   /// Color de lo que va escrito o dibujado SOBRE un relleno vivo (pista, acorde, píldora).
   static Color get onFill => _c(0xFF0E0F14, 0xFFFFFFFF);
 
-  static const _stemDark = {
+  static final _stemDark = {
     Stem.vocals: Color(0xFFA77BFF),
     Stem.drums: Color(0xFFFF8A3D),
     Stem.bass: Color(0xFF4C8DFF),
@@ -54,7 +54,7 @@ abstract final class Palette {
     Stem.guitar: Color(0xFFFF6FB5),
     Stem.piano: Color(0xFF3CC8E6),
   };
-  static const _stemLight = {
+  static final _stemLight = {
     Stem.vocals: Color(0xFF6B3FD6),
     Stem.drums: Color(0xFFB8530A),
     Stem.bass: Color(0xFF1F5FD6),
@@ -63,6 +63,9 @@ abstract final class Palette {
     Stem.piano: Color(0xFF0A7F96),
   };
   static Map<Stem, Color> get stem => light ? _stemLight : _stemDark;
+
+  /// Color de cualquier pista: las de una secuencia repiten la paleta.
+  static Color of(Stem s) => stem[s] ?? stem[order[s.index % order.length]]!;
 
   /// Orden en pantalla (el motor usa drums, bass, other, vocals, guitar, piano).
   /// «Otros» al final: con 6 pistas es lo que queda tras sacar guitarra y piano.
@@ -77,6 +80,8 @@ abstract final class Palette {
 
   /// Las pistas de una canción en el orden de pantalla.
   static List<Stem> ordered(List<Stem> stems) => [
+    for (final s in stems)
+      if (s.isTrack) s,
     for (final s in order)
       if (stems.contains(s)) s,
   ];

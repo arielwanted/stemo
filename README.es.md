@@ -36,7 +36,9 @@ Una alternativa gratuita a apps como Moises. Stemo es un proyecto independiente,
 - **Acordes** con diagramas y **letra** con tiempos.
 - Cada canción **recuerda su mezcla**: volúmenes, silencios, tempo y tono.
 - **Abrir canciones ya separadas** desde una carpeta (voz, batería, bajo y otros; guitarra y piano opcionales).
-  Solo WAV de 16 bits, estéreo, 44,1 kHz.
+  Admite audios como MP3 o WAV; la app los convierte al importar.
+- **Secuencias multipista:** abre una carpeta con las pistas de una canción (de 2 a 32), con sus
+  nombres y su propia mezcla. Las pistas de clic y guía empiezan en 0 para el público.
 
 ## Tocar en vivo con secuencias
 

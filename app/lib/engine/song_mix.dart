@@ -13,12 +13,12 @@ class SongMix {
   static File _file(String stemsDir) => File('$stemsDir/mix.json');
 
   /// Sin archivo, o si no se entiende, la mezcla original.
-  static SongMix load(String stemsDir) {
+  static SongMix load(String stemsDir, [List<Stem> stems = Stem.values]) {
     final mix = SongMix();
     try {
       final j = jsonDecode(_file(stemsDir).readAsStringSync()) as Map;
       void levels(String key, Map<Stem, double> into) {
-        for (final s in Stem.values) {
+        for (final s in stems) {
           final v = (j[key] as Map?)?[s.name] as num?;
           if (v != null) into[s] = v.toDouble().clamp(0, 2);
         }
@@ -26,7 +26,7 @@ class SongMix {
 
       void flags(String key, Set<Stem> into) {
         final names = j[key] as List? ?? const [];
-        into.addAll(Stem.values.where((s) => names.contains(s.name)));
+        into.addAll(stems.where((s) => names.contains(s.name)));
       }
 
       levels('volume', mix.volume);

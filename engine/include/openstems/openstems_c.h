@@ -92,14 +92,15 @@ OS_API int os_audio_source_channels(const os_audio* a);
 OS_API void os_audio_free(os_audio* a);
 
 /* ---- Reproductor / mezclador de las 4 pistas ----
- * Abre <stems_dir>/{drums,bass,other,vocals}.wav (lo que escribe os_separate_to_wav).
+ * Abre <stems_dir>/{drums,bass,other,vocals}.wav (lo que escribe os_separate_to_wav) o, si existe
+ * track01.wav, la secuencia track01..NN.
  * Todas las funciones vuelven enseguida y valen desde el hilo de la UI. Posiciones en muestras
  * a 44100 Hz. Pistas: 0 drums, 1 bass, 2 other, 3 vocals. Salida: AAudio (solo Android). */
 typedef struct os_player os_player;
 
 OS_API os_player* os_player_open(const char* stems_dir, char* err, int err_len);
 OS_API int64_t os_player_length(const os_player* p);
-OS_API int os_player_stems(const os_player* p); /* 4, o 6 con guitar.wav y piano.wav */
+OS_API int os_player_stems(const os_player* p); /* 4, 6 con guitar.wav y piano.wav, o 1..32 con track01.wav… */
 OS_API int os_player_play(os_player* p); /* OS_OK u OS_ERR_AUDIO (motivo en os_player_error) */
 OS_API void os_player_pause(os_player* p);
 OS_API int os_player_is_playing(const os_player* p); /* 0 al llegar al final o si se desconecta la salida */
@@ -126,7 +127,7 @@ OS_API void os_player_close(os_player* p);
 
 /* ---- Exportar la mezcla ----
  * Escribe en out_wav (PCM 16 bits estéreo 44,1 kHz) la canción entera de <stems_dir> con una ganancia
- * por pista (0..2; n = número de pistas, 4 o 6, en el orden del reproductor) y con la velocidad y el
+ * por pista (0..2; n = número de pistas (os_player_stems), en el orden del reproductor) y con la velocidad y el
  * tono dados, sin bucle ni metrónomo. Lo que pase de [-1,1] se recorta. Usa un mezclador propio (no
  * toca el que suene). Bloquea: llamar desde un Isolate. Si falla no deja el archivo a medias.
  * Devuelve OS_OK, OS_ERR_ARGS u OS_ERR_IO (motivo en err). */

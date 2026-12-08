@@ -38,7 +38,7 @@ class MixerScreen extends StatefulWidget {
   State<MixerScreen> createState() => _MixerScreenState();
 }
 
-const _icons = {
+final _icons = {
   Stem.vocals: Icons.mic_rounded,
   Stem.drums: Icons.album_rounded,
   Stem.bass: Icons.graphic_eq_rounded,
@@ -47,9 +47,30 @@ const _icons = {
   Stem.piano: Icons.piano_rounded,
 };
 
+IconData _iconOf(Stem s) =>
+    _icons[s] ?? (s.isCue ? Icons.timer_outlined : Icons.music_note_rounded);
+
 enum _StemState { playing, muted, soloed, silencedBySolo }
 
 /// Volumen 0–200 % ↔ altura del foco 0–1: el 100 % queda a 3/4 (el foco casi lleno por defecto).
+/// Flechita que devuelve un volumen a su valor de partida; apagada si ya está en él.
+Widget _resetButton(
+  String name,
+  double value,
+  ValueChanged<double> onReset, {
+  double start = 1,
+}) {
+  final pct = (start * 100).round();
+  return IconButton(
+    tooltip: tr('$name: volver a $pct %', '$name: back to $pct %'),
+    constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+    padding: EdgeInsets.zero,
+    iconSize: 22,
+    icon: const Icon(Icons.refresh),
+    onPressed: value == start ? null : () => onReset(start),
+  );
+}
+
 double _toFrac(double v) => v <= 1 ? 0.75 * v : 0.75 + 0.25 * (v - 1);
 double _fromFrac(double f) {
   final c = f.clamp(0.0, 1.0);
@@ -62,10 +83,10 @@ class _MixerScreenState extends State<MixerScreen> {
   Timer? _tick;
   late final AppLifecycleListener _life;
 
-  final _volume = {for (final s in Stem.values) s: 1.0};
+  final _volume = <Stem, double>{};
   final _muted = <Stem>{};
   final _solo = <Stem>{};
-  final _meter = {for (final s in Stem.values) s: 0.0};
+  final _meter = <Stem, double>{};
   Float32List?
   _mixWave; // pico de las 4 pistas por bloque, para la barra de posición
 
@@ -125,16 +146,26 @@ class _MixerScreenState extends State<MixerScreen> {
     super.initState();
     try {
       _player = StemPlayer.open(widget.stemsDir);
+      for (final s in _player!.stems) {
+        _volume[s] = 1;
+        _meter[s] = 0;
+        if (s.isCue) _right[s] = 0; // clic y guía: nunca al público
+      }
       _restoreMix();
       _player!.setSplit(_split);
       if (_split) _keepScreenOn(true);
       _player!.waveforms().then((w) {
         final n = w.values.first.length;
+        // El clic y la guía aplanarían la onda: no cuentan.
+        final music = [
+          for (final e in w.entries)
+            if (!e.key.isCue) e.value,
+        ];
         final mix = Float32List(n);
         var top = 0.0;
         for (var i = 0; i < n; i++) {
           var m = 0.0;
-          for (final l in w.values) {
+          for (final l in music) {
             if (l[i] > m) m = l[i];
           }
           mix[i] = m;
@@ -147,39 +178,7 @@ class _MixerScreenState extends State<MixerScreen> {
         }
         if (mounted) setState(() => _mixWave = mix);
       }, onError: (_) {});
-      ChordChart.load(widget.stemsDir, progress: _chordsProgress).then(
-        (c) {
-          if (mounted) {
-            setState(() {
-              _rawChords = c;
-              _chords = c.simplified(_chordLevel);
-              _barChords = null;
-            });
-          }
-        },
-        onError: (Object e) {
-          if (mounted) {
-            setState(() => _chordsError = e is StateError ? e.message : '$e');
-          }
-        },
-      );
-      Lyrics.cached(widget.stemsDir).then((l) {
-        if (mounted && l != null) _setLyrics(l);
-      });
-      BeatGrid.load(
-        widget.stemsDir,
-        modelPath: '${widget.modelsDir}/$beatModelFile',
-        threads: widget.threads,
-      ).then(
-        (b) {
-          if (mounted) _useGrid(b);
-        },
-        onError: (Object e) {
-          if (mounted) {
-            setState(() => _beatsError = e is StateError ? e.message : '$e');
-          }
-        },
-      );
+      if (!_player!.multitrack) _analyze();
     } on StateError catch (e) {
       _error = e.message;
     }
@@ -191,6 +190,43 @@ class _MixerScreenState extends State<MixerScreen> {
       },
     );
     _tick = Timer.periodic(const Duration(milliseconds: 33), (_) => _update());
+  }
+
+  /// Acordes, letra y pulsos de una canción separada.
+  void _analyze() {
+    ChordChart.load(widget.stemsDir, progress: _chordsProgress).then(
+      (c) {
+        if (mounted) {
+          setState(() {
+            _rawChords = c;
+            _chords = c.simplified(_chordLevel);
+            _barChords = null;
+          });
+        }
+      },
+      onError: (Object e) {
+        if (mounted) {
+          setState(() => _chordsError = e is StateError ? e.message : '$e');
+        }
+      },
+    );
+    Lyrics.cached(widget.stemsDir).then((l) {
+      if (mounted && l != null) _setLyrics(l);
+    });
+    BeatGrid.load(
+      widget.stemsDir,
+      modelPath: '${widget.modelsDir}/$beatModelFile',
+      threads: widget.threads,
+    ).then(
+      (b) {
+        if (mounted) _useGrid(b);
+      },
+      onError: (Object e) {
+        if (mounted) {
+          setState(() => _beatsError = e is StateError ? e.message : '$e');
+        }
+      },
+    );
   }
 
   @override
@@ -229,7 +265,7 @@ class _MixerScreenState extends State<MixerScreen> {
   }
 
   void _restoreMix() {
-    final m = SongMix.load(widget.stemsDir);
+    final m = SongMix.load(widget.stemsDir, _player!.stems);
     _volume.addAll(m.volume);
     _left.addAll(m.left);
     _right.addAll(m.right);
@@ -510,7 +546,7 @@ class _MixerScreenState extends State<MixerScreen> {
     final p = _player;
     final t = Theme.of(context).textTheme;
     return DefaultTabController(
-      length: 5,
+      length: (_player?.multitrack ?? false) ? 2 : 5,
       child: Scaffold(
         body: SafeArea(
           child: Column(
@@ -567,7 +603,7 @@ class _MixerScreenState extends State<MixerScreen> {
                               : const Icon(Icons.file_download_outlined),
                         ),
                       ),
-                    if (p != null)
+                    if (p != null && !p.multitrack)
                       IconButton(
                         tooltip: tr(
                           'Opciones de letra y acordes',
@@ -592,16 +628,30 @@ class _MixerScreenState extends State<MixerScreen> {
                 )
               else ...[
                 if (_visualOn && _beats != null) _visualBeat(),
-                const _Tabs(),
+                _Tabs(multitrack: p.multitrack),
                 Expanded(
-                  child: TabBarView(
-                    children: [
-                      _mixTab(),
-                      _lyricsTab(),
-                      _chordsTab(),
-                      _diagramsTab(),
-                      _liveTab(),
-                    ],
+                  // En «En vivo» (la última) el dedo mueve volúmenes: no cambia de pestaña.
+                  child: Builder(
+                    builder: (context) {
+                      final tabs = DefaultTabController.of(context);
+                      return ListenableBuilder(
+                        listenable: tabs,
+                        builder: (context, _) => TabBarView(
+                          physics: tabs.index == tabs.length - 1
+                              ? const NeverScrollableScrollPhysics()
+                              : null,
+                          children: [
+                            if (p.multitrack) _trackList() else _mixTab(),
+                            if (!p.multitrack) ...[
+                              _lyricsTab(),
+                              _chordsTab(),
+                              _diagramsTab(),
+                            ],
+                            _liveTab(),
+                          ],
+                        ),
+                      );
+                    },
                   ),
                 ),
                 _transport(context, p),
@@ -610,6 +660,85 @@ class _MixerScreenState extends State<MixerScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  /// Mezcla de una secuencia: una fila por pista con solo, silencio y volumen.
+  Widget _trackList() {
+    final muted = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: Palette.muted, fontFeatures: Palette.tabular);
+    Widget toggle(
+      Stem s,
+      String letter,
+      String name,
+      bool on,
+      VoidCallback f,
+    ) => Padding(
+      padding: const EdgeInsets.only(left: 8),
+      child: IconButton.filledTonal(
+        tooltip: '$name ${s.label}',
+        isSelected: on,
+        style: IconButton.styleFrom(
+          backgroundColor: on ? Palette.of(s) : Palette.raised,
+          foregroundColor: on ? Palette.onFill : Palette.text,
+          fixedSize: const Size(48, 48),
+        ),
+        onPressed: f,
+        icon: Text(letter, style: const TextStyle(fontWeight: FontWeight.w700)),
+      ),
+    );
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      children: [
+        for (final s in _player!.stems) ...[
+          Row(
+            children: [
+              Icon(_iconOf(s), size: 20, color: Palette.of(s)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(s.label),
+                    Text('${(_volume[s]! * 100).round()} %', style: muted),
+                  ],
+                ),
+              ),
+              toggle(
+                s,
+                'S',
+                tr('Solo', 'Solo'),
+                _solo.contains(s),
+                () => _toggleSolo(s),
+              ),
+              toggle(
+                s,
+                'M',
+                tr('Silenciar', 'Mute'),
+                !_audible(s),
+                () => _toggleMute(s),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  label: s.label,
+                  child: Slider(
+                    max: 2,
+                    value: _volume[s]!,
+                    activeColor: Palette.of(s),
+                    semanticFormatterCallback: (x) => '${(x * 100).round()} %',
+                    onChanged: (v) => _setVolume(s, v),
+                  ),
+                ),
+              ),
+              _resetButton(s.label, _volume[s]!, (v) => _setVolume(s, v)),
+            ],
+          ),
+        ],
+      ],
     );
   }
 
@@ -660,37 +789,67 @@ class _MixerScreenState extends State<MixerScreen> {
     );
   }
 
-  /// Pestaña En vivo: izquierda = auriculares (con metrónomo), derecha = público (nunca con clic).
+  /// Pestaña En vivo: un deslizador por pista; con salida dividida, dos: izquierda =
+  /// auriculares (con metrónomo), derecha = público (nunca con clic).
   Widget _liveTab() {
     final t = Theme.of(context).textTheme;
     final muted = t.bodySmall?.copyWith(color: Palette.muted);
-    Widget side(Stem s, Map<Stem, double> levels, String name) {
+    Widget slider(
+      String label,
+      double v,
+      Color color,
+      ValueChanged<double> onChanged,
+    ) => Semantics(
+      label: label,
+      child: SliderTheme(
+        data: SliderTheme.of(context).copyWith(
+          tickMarkShape: SliderTickMarkShape.noTickMark,
+          activeTrackColor: color,
+          thumbColor: color,
+          trackHeight: 8,
+        ),
+        child: Slider(
+          max: 2,
+          divisions: 40,
+          value: v,
+          label: '${(v * 100).round()} %',
+          semanticFormatterCallback: (x) => '${(x * 100).round()} %',
+          // 48 dp de alto táctil.
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
+          onChanged: onChanged,
+        ),
+      ),
+    );
+    Widget side(Stem s, Map<Stem, double> levels, String name, String short) {
       final v = levels[s] ?? 1;
-      final percent = '${(v * 100).round()} %';
+      // El público de clic y guía vuelve a 0, nunca a 100.
+      final start = s.isCue && identical(levels, _right) ? 0.0 : 1.0;
       return Expanded(
-        flex: 4,
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Semantics(
-              label: '${s.label}, $name',
-              child: SliderTheme(
-                data: SliderTheme.of(context)
-                    .copyWith(tickMarkShape: SliderTickMarkShape.noTickMark),
-                child: Slider(
-                  max: 2,
-                  divisions: 40,
-                  value: v,
-                  label: percent,
-                  semanticFormatterCallback: (x) => '${(x * 100).round()} %',
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  onChanged: _split ? (x) => _setSide(levels, s, x) : null,
-                ),
-              ),
+            slider(
+              '${s.label}, $name',
+              v,
+              Palette.of(s),
+              (x) => _setSide(levels, s, x),
             ),
-            ExcludeSemantics(child: Text(percent, style: muted)),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Flexible(
+                  child: ExcludeSemantics(
+                    child: Text('$short ${(v * 100).round()} %', style: muted),
+                  ),
+                ),
+                _resetButton(
+                  '${s.label}, $name',
+                  v,
+                  (x) => _setSide(levels, s, x),
+                  start: start,
+                ),
+              ],
+            ),
           ],
         ),
       );
@@ -715,68 +874,91 @@ class _MixerScreenState extends State<MixerScreen> {
           // Quitarla sonando mandaría el clic al público.
           onChanged: _split && _playing ? null : _setSplit,
         ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(tr('Metrónomo', 'Metronome')),
-          subtitle: Text(
-            _beatsError ??
-                (_beats == null
-                    ? tr('Calculando pulsos…', 'Finding the beat…')
-                    : _split
-                    ? tr('Solo en tus auriculares', 'Headphones only')
-                    : tr('Suena en los dos lados', 'Plays on both sides')),
-            style: muted,
+        if (!_player!.multitrack)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('Metrónomo', 'Metronome')),
+            subtitle: Text(
+              _beatsError ??
+                  (_beats == null
+                      ? tr('Calculando pulsos…', 'Finding the beat…')
+                      : _split
+                      ? tr('Solo en tus auriculares', 'Headphones only')
+                      : tr('Suena en los dos lados', 'Plays on both sides')),
+              style: muted,
+            ),
+            value: _clickOn && _beats != null,
+            onChanged: _beats == null ? null : (v) => _setClick(on: v),
           ),
-          value: _clickOn && _beats != null,
-          onChanged: _beats == null ? null : (v) => _setClick(on: v),
-        ),
         if (_clickOn && _beats != null)
-          Slider(
-            min: 0.1,
-            max: 2,
-            value: _clickVol,
-            label: '${(_clickVol * 100).round()} %',
-            divisions: 19,
-            onChanged: (v) => _setClick(volume: v),
-          ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            const SizedBox(width: 28),
-            const Spacer(flex: 3),
-            for (final h in [
-              tr('Izq.\nAuriculares', 'Left\nPhones'),
-              tr('Der.\nPúblico', 'Right\nAudience'),
-            ])
-              Expanded(
-                flex: 4,
-                child: Text(h, textAlign: TextAlign.center, style: muted),
-              ),
-          ],
-        ),
-        for (final s in _stemRows.expand((r) => r))
           Row(
             children: [
-              Icon(_icons[s], size: 20, color: Palette.muted),
-              const SizedBox(width: 8),
               Expanded(
-                flex: 3,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(s.label),
-                    if (!_audible(s))
-                      Text(
-                        tr('Silenciada en Mezcla', 'Muted in Mix'),
-                        style: muted,
-                      ),
-                  ],
+                child: Slider(
+                  min: 0.1,
+                  max: 2,
+                  value: _clickVol,
+                  label: '${(_clickVol * 100).round()} %',
+                  divisions: 19,
+                  onChanged: (v) => _setClick(volume: v),
                 ),
               ),
-              side(s, _left, tr('auriculares', 'headphones')),
-              side(s, _right, tr('público', 'audience')),
+              _resetButton(
+                tr('Metrónomo', 'Metronome'),
+                _clickVol,
+                (v) => _setClick(volume: v),
+              ),
             ],
           ),
+        for (final s in _stemRows.expand((r) => r)) ...[
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Icon(_iconOf(s), size: 20, color: Palette.of(s)),
+              const SizedBox(width: 8),
+              Expanded(child: Text(s.label)),
+              Text(
+                !_audible(s)
+                    ? tr('Silenciada en Mezcla', 'Muted in Mix')
+                    : _split
+                    ? ''
+                    : '${(_volume[s]! * 100).round()} %',
+                style: muted?.copyWith(fontFeatures: Palette.tabular),
+              ),
+            ],
+          ),
+          if (_split)
+            Row(
+              children: [
+                side(
+                  s,
+                  _left,
+                  tr('auriculares', 'headphones'),
+                  tr('Auriculares', 'Phones'),
+                ),
+                side(
+                  s,
+                  _right,
+                  tr('público', 'audience'),
+                  tr('Público', 'Audience'),
+                ),
+              ],
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: slider(
+                    s.label,
+                    _volume[s]!,
+                    Palette.of(s),
+                    (x) => _setVolume(s, x),
+                  ),
+                ),
+                _resetButton(s.label, _volume[s]!, (v) => _setVolume(s, v)),
+              ],
+            ),
+        ],
       ],
     );
   }
@@ -1894,61 +2076,63 @@ class _MixerScreenState extends State<MixerScreen> {
                 changed: loopOn,
                 onTap: () => _sheet(context, _loopSheet),
               ),
-              const SizedBox(width: 8),
-              _Tool(
-                value: _beats == null
-                    ? (_beatsError == null ? '…' : '—')
-                    : '$_heardBpm',
-                label: tr('Metrónomo', 'Metronome'),
-                semantic: _beats == null
-                    ? (_beatsError == null
-                          ? tr(
-                              'Metrónomo, calculando los pulsos',
-                              'Metronome, calculating beats',
-                            )
-                          : tr(
-                              'Metrónomo, no disponible',
-                              'Metronome, not available',
-                            ))
-                    : _clickOn || _visualOn
-                    ? tr(
-                        'Metrónomo ${_clickOn && _visualOn
-                            ? tr('con sonido y visual', 'with sound and light')
-                            : _clickOn
-                            ? tr('con sonido', 'with sound')
-                            : tr('visual', 'light only')}, $_heardBpm pulsos por minuto',
-                        'Metronome ${_clickOn && _visualOn
-                            ? tr('con sonido y visual', 'with sound and light')
-                            : _clickOn
-                            ? tr('con sonido', 'with sound')
-                            : tr('visual', 'light only')}, $_heardBpm beats per minute',
-                      )
-                    : tr('Metrónomo apagado', 'Metronome off'),
-                changed: _beats != null && (_clickOn || _visualOn),
-                onTap: () {
-                  if (_beats != null) {
-                    _sheet(context, _clickSheet);
-                    return;
-                  }
-                  ScaffoldMessenger.of(context)
-                    ..hideCurrentSnackBar()
-                    ..showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          _beatsError == null
-                              ? tr(
-                                  'Calculando los pulsos de la canción…',
-                                  'Calculating the song\'s beats…',
-                                )
-                              : tr(
-                                  'No se encontraron los pulsos',
-                                  'No beats found',
-                                ),
+              if (!_player!.multitrack) ...[
+                const SizedBox(width: 8),
+                _Tool(
+                  value: _beats == null
+                      ? (_beatsError == null ? '…' : '—')
+                      : '$_heardBpm',
+                  label: tr('Metrónomo', 'Metronome'),
+                  semantic: _beats == null
+                      ? (_beatsError == null
+                            ? tr(
+                                'Metrónomo, calculando los pulsos',
+                                'Metronome, calculating beats',
+                              )
+                            : tr(
+                                'Metrónomo, no disponible',
+                                'Metronome, not available',
+                              ))
+                      : _clickOn || _visualOn
+                      ? tr(
+                          'Metrónomo ${_clickOn && _visualOn
+                              ? tr('con sonido y visual', 'with sound and light')
+                              : _clickOn
+                              ? tr('con sonido', 'with sound')
+                              : tr('visual', 'light only')}, $_heardBpm pulsos por minuto',
+                          'Metronome ${_clickOn && _visualOn
+                              ? tr('con sonido y visual', 'with sound and light')
+                              : _clickOn
+                              ? tr('con sonido', 'with sound')
+                              : tr('visual', 'light only')}, $_heardBpm beats per minute',
+                        )
+                      : tr('Metrónomo apagado', 'Metronome off'),
+                  changed: _beats != null && (_clickOn || _visualOn),
+                  onTap: () {
+                    if (_beats != null) {
+                      _sheet(context, _clickSheet);
+                      return;
+                    }
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            _beatsError == null
+                                ? tr(
+                                    'Calculando los pulsos de la canción…',
+                                    'Calculating the song\'s beats…',
+                                  )
+                                : tr(
+                                    'No se encontraron los pulsos',
+                                    'No beats found',
+                                  ),
+                          ),
                         ),
-                      ),
-                    );
-                },
-              ),
+                      );
+                  },
+                ),
+              ],
             ],
           ),
         ],
@@ -2427,7 +2611,8 @@ class _MixerScreenState extends State<MixerScreen> {
 
 /// Selector de pestañas: una pastilla clara marca la activa.
 class _Tabs extends StatelessWidget {
-  const _Tabs();
+  const _Tabs({required this.multitrack});
+  final bool multitrack;
 
   @override
   Widget build(BuildContext context) {
@@ -2453,9 +2638,11 @@ class _Tabs extends StatelessWidget {
         splashBorderRadius: BorderRadius.circular(10),
         tabs: [
           Tab(height: 40, text: tr('Mezcla', 'Mix')),
-          Tab(height: 40, text: tr('Letra', 'Lyrics')),
-          Tab(height: 40, text: tr('Acordes', 'Chords')),
-          Tab(height: 40, text: tr('Diagramas', 'Diagrams')),
+          if (!multitrack) ...[
+            Tab(height: 40, text: tr('Letra', 'Lyrics')),
+            Tab(height: 40, text: tr('Acordes', 'Chords')),
+            Tab(height: 40, text: tr('Diagramas', 'Diagrams')),
+          ],
           Tab(height: 40, text: tr('En vivo', 'Live')),
         ],
       ),
@@ -2499,7 +2686,7 @@ class _StemColumn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final audible = state == _StemState.playing || state == _StemState.soloed;
-    final color = Palette.stem[stem]!;
+    final color = Palette.of(stem);
     final bold = MediaQuery.boldTextOf(context);
     final pct = (volume * 100).round();
     final stateText = _stateText[state]!;
@@ -2556,55 +2743,67 @@ class _StemColumn extends StatelessWidget {
                 adjusting: adjusting,
               ),
               child: ExcludeSemantics(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 12, 6, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Icon(
-                        _icons[stem],
-                        size: 22,
-                        color: audible ? color : Palette.muted,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 12, 6, 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Icon(
+                            _iconOf(stem),
+                            size: 22,
+                            color: audible ? color : Palette.muted,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            stem.label,
+                            maxLines: 2,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: bold
+                                  ? FontWeight.w800
+                                  : FontWeight.w600,
+                              color: audible ? Palette.text : Palette.muted,
+                              decoration: audible
+                                  ? null
+                                  : TextDecoration.lineThrough,
+                              decorationColor: Palette.muted,
+                            ),
+                          ),
+                          Text(
+                            audible ? '$pct %' : stateText,
+                            maxLines: 2,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontFeatures: Palette.tabular,
+                              fontWeight: adjusting ? FontWeight.w700 : null,
+                              color: adjusting ? Palette.text : Palette.muted,
+                            ),
+                          ),
+                          const Spacer(),
+                          _ColumnButton(
+                            text: 'S',
+                            on: state == _StemState.soloed,
+                            onColor: color,
+                            onTap: onSolo,
+                          ),
+                          _ColumnButton(
+                            text: 'M',
+                            on: state == _StemState.muted,
+                            onColor: Palette.text,
+                            onTap: onTap,
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        stem.label,
-                        maxLines: 2,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
-                          color: audible ? Palette.text : Palette.muted,
-                          decoration: audible
-                              ? null
-                              : TextDecoration.lineThrough,
-                          decorationColor: Palette.muted,
-                        ),
-                      ),
-                      Text(
-                        audible ? '$pct %' : stateText,
-                        maxLines: 2,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontFeatures: Palette.tabular,
-                          fontWeight: adjusting ? FontWeight.w700 : null,
-                          color: adjusting ? Palette.text : Palette.muted,
-                        ),
-                      ),
-                      const Spacer(),
-                      _ColumnButton(
-                        text: 'S',
-                        on: state == _StemState.soloed,
-                        onColor: color,
-                        onTap: onSolo,
-                      ),
-                      _ColumnButton(
-                        text: 'M',
-                        on: state == _StemState.muted,
-                        onColor: Palette.text,
-                        onTap: onTap,
-                      ),
-                    ],
-                  ),
+                    ),
+                    Positioned(
+                      top: 0,
+                      right: 0,
+                      child: _resetButton(stem.label, volume, onVolume),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -2925,7 +3124,7 @@ class _StemPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final audible = state == _StemState.playing || state == _StemState.soloed;
-    final color = Palette.stem[stem]!;
+    final color = Palette.of(stem);
     final soloed = state == _StemState.soloed;
     final label = switch (state) {
       _StemState.playing => 'suena',

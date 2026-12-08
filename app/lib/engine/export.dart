@@ -64,7 +64,15 @@ abstract final class Export {
     }
   });
 
-  /// Copia cada pista como `<título> - <pista>.wav` en la carpeta elegida.
+  /// `<título> - <pista>.wav`. En una secuencia la pista va numerada, para que al reabrir la
+  /// carpeta salgan en el mismo orden.
+  static String stemFileName(String title, Stem s) {
+    final label = s.label.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+    final order = s.isTrack ? '${'${s.index + 1}'.padLeft(2, '0')} ' : '';
+    return '$title - $order$label.wav';
+  }
+
+  /// Copia cada pista con [stemFileName] en la carpeta elegida.
   static Future<String?> stems({
     required String title,
     required String stemsDir,
@@ -73,10 +81,7 @@ abstract final class Export {
     final n = await _platform.invokeMethod<int>('exportFiles', {
       'files': [
         for (final s in stems)
-          {
-            'path': '$stemsDir/${s.name}.wav',
-            'name': '$title - ${s.label}.wav',
-          },
+          {'path': '$stemsDir/${s.name}.wav', 'name': stemFileName(title, s)},
       ],
     });
     return n == null ? null : tr('$n pistas guardadas', '$n stems saved');

@@ -70,11 +70,11 @@ int main(int argc, char** argv) {
   Mixer m;
   std::string err;
   check(m.open(dir, err), "abre las 4 pistas");
-  check(m.length() == 44100, "duración = la pista más corta");
+  check(m.length() == 50000, "duración = la pista más larga");
   {
     float w[100];
-    check(m.waveform(3, w, 100) && std::fabs(w[0] - 0.4f) < 1e-3 && std::fabs(w[99] - 0.4f) < 1e-3,
-          "forma de onda: pico de cada bloque");
+    check(m.waveform(3, w, 100) && std::fabs(w[0] - 0.4f) < 1e-3 && w[99] == 0.0f,
+          "forma de onda: pico de cada bloque; 0 donde la pista ya acabó");
     check(!m.waveform(4, w, 100) && !m.waveform(0, w, 0), "forma de onda: argumentos malos");
   }
   check(max_step(run(m, 1000)) == 0 && !m.playing(), "parado: silencio");
@@ -110,10 +110,10 @@ int main(int argc, char** argv) {
   run(m, 1000);
   check(m.position() == paused_at, "en pausa no avanza");
 
-  m.seek(44000);
+  m.seek(49000);
   m.play();
-  run(m, 1000);
-  check(!m.playing() && m.position() == 44100, "se para al final");
+  run(m, 2000);
+  check(!m.playing() && m.position() == 50000, "se para al final");
   m.play();
   run(m, 10);
   check(m.playing() && m.position() < 100, "play al final vuelve al principio");
@@ -297,17 +297,46 @@ int main(int argc, char** argv) {
     std::filesystem::remove(d6 + "/piano.wav");
     check(m6.open(d6, err) && m6.stems() == 4 && !m6.waveform(4, w, 10), "sin piano.wav: 4 pistas");
   }
+  {  // Multipista (secuencias): track01..NN consecutivas, de largos distintos.
+    const std::string dm = dir + "/multi";
+    std::filesystem::remove_all(dm);
+    std::filesystem::create_directories(dm);
+    auto track = [&](int k) { return dm + "/track" + (k < 10 ? "0" : "") + std::to_string(k) + ".wav"; };
+    for (int k = 1; k <= 8; ++k) write_wav(track(k), 4410 * k, 1638);  // 0,05 cada una
+    Mixer mm;
+    check(mm.open(dm, err) && mm.stems() == 8, "multipista: abre 8 pistas");
+    check(mm.length() == 4410 * 8, "multipista: dura lo que la más larga");
+    mm.play();
+    auto v = run(mm, 2000);
+    check(std::fabs(v[1999] - 0.4f) < 1e-3, "multipista: suma de las 8 = 0,4");
+    mm.set_gain(7, 0.0f);
+    v = run(mm, 1000);
+    check(std::fabs(v[999] - 0.35f) < 1e-3, "multipista: silenciar la 8.ª");
+    mm.set_gain(7, 1.0f);
+    mm.seek(4410 * 7 + 100);
+    v = run(mm, 2000);
+    check(std::fabs(v[1999] - 0.05f) < 1e-3, "multipista: las pistas acabadas suenan a silencio");
+    run(mm, 4410);
+    check(!mm.playing() && mm.position() == 4410 * 8, "multipista: se para al acabar la más larga");
+    float w[8];
+    check(mm.waveform(0, w, 8) && w[0] > 0.04f && w[1] == 0.0f && w[7] == 0.0f,
+          "multipista: onda de una pista corta");
+    std::filesystem::remove(track(5));
+    check(mm.open(dm, err) && mm.stems() == 4, "multipista: un hueco corta la serie");
+    for (int k = 1; k <= 33; ++k) write_wav(track(k), 100, 100);
+    check(mm.open(dm, err) && mm.stems() == 32 && !mm.waveform(32, w, 8), "multipista: tope de 32");
+  }
 
   // API C: abre, y en escritorio play falla con un motivo.
   char e[256];
   os_player* p = os_player_open(dir.c_str(), e, sizeof e);
-  check(p && os_player_length(p) == 44100, "os_player_open");
+  check(p && os_player_length(p) == 50000, "os_player_open");
   check(p && os_player_stems(p) == 4, "os_player_stems");
   check(p && os_player_play(p) == OS_ERR_AUDIO && os_player_error(p)[0], "escritorio: play da OS_ERR_AUDIO");
   os_player_close(p);
   check(!os_player_open((dir + "/no_hay").c_str(), e, sizeof e) && e[0], "carpeta sin pistas -> error");
 
-  // Exportar la mezcla (las pistas de dir: 0,1 0,2 0,3 0,4; la más corta, 44100 frames).
+  // Exportar la mezcla (las pistas de dir: 0,1 0,2 0,3 0,4; la más larga, 50000 frames).
   {
     const std::string out = dir + "/mezcla.wav";
     auto read = [&] {  // canal izquierdo; vacío si el tamaño de la cabecera no cuadra
@@ -331,17 +360,17 @@ int main(int argc, char** argv) {
     const float solo[] = {1, 0, 0, 0}, all[] = {1, 1, 1, 1}, loud[] = {2, 2, 2, 2};
     check(os_mix_export(dir.c_str(), solo, 4, 1, 0, out.c_str(), e, sizeof e) == OS_OK, "exportar");
     auto x = read();
-    check(x.size() == 44100, "exportar: misma duración");
+    check(x.size() == 50000, "exportar: misma duración");
     check(!x.empty() && peak(x) < 0.101f && std::fabs(x[22050] - 0.1f) < 1e-3,
           "exportar: las pistas mudas no suenan ni al principio");
     os_mix_export(dir.c_str(), all, 4, 0.5f, 0, out.c_str(), e, sizeof e);
     x = read();
-    check(std::llabs(int64_t(x.size()) - 88200) < 4410, "exportar a 0,5x: el doble de larga");
+    check(std::llabs(int64_t(x.size()) - 100000) < 4410, "exportar a 0,5x: el doble de larga");
     os_mix_export(dir.c_str(), loud, 4, 1, 0, out.c_str(), e, sizeof e);
     x = read();
     check(!x.empty() && x[22050] > 0.999f, "exportar: satura sin dar la vuelta");
     Mixer again;
-    check(again.open(dir, err) && again.length() == 44100, "exportar: pistas intactas");
+    check(again.open(dir, err) && again.length() == 50000, "exportar: pistas intactas");
     check(os_mix_export(dir.c_str(), all, 6, 1, 0, out.c_str(), e, sizeof e) == OS_ERR_ARGS && e[0],
           "exportar: ganancias de más -> error");
     check(os_mix_export(dir.c_str(), all, 4, 1, 0, (dir + "/no/hay.wav").c_str(), e, sizeof e) == OS_ERR_IO,

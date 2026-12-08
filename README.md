@@ -37,7 +37,9 @@ A free alternative to apps like Moises. Stemo is an independent project, not aff
 - **Chords** with diagrams and time-synced **lyrics**.
 - Every song **remembers its mix**: volumes, mutes, tempo and key.
 - **Open already separated songs** from a folder (vocals, drums, bass and other; guitar and piano optional).
-  16-bit stereo 44.1 kHz WAV only.
+  Takes audio such as MP3 or WAV; the app converts it on import.
+- **Multitrack sequences:** open a folder with the tracks of one song (2 to 32), with their names
+  and their own mix. Click and guide tracks start at 0 for the audience.
 
 ## Play live with backing tracks
 
